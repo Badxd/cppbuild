@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Usage: bin/test-compile <build-dir> <cache-dir> <env-dir>
+# See: https://devcenter.heroku.com/articles/testpack-api
+#
+# Heroku CI build: identical to compile, but test targets are built too (CPP_BUILD_TESTS=1).
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+BUILDPACK_DIR=$(cd "$(dirname "$(dirname "${BASH_SOURCE[0]}")")" && pwd)
+
+CPP_BUILD_TESTS="${CPP_BUILD_TESTS:-1}" "${BUILDPACK_DIR}/bin/compile" "${1}" "${2}" "${3}"

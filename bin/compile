@@ -1,0 +1,288 @@
+#!/usr/bin/env bash
+# Usage: bin/compile <build-dir> <cache-dir> <env-dir>
+# See: https://devcenter.heroku.com/articles/buildpack-api
+
+# `errtrace` + `inherit_errexit` make the ERR trap and exit-on-error behaviour apply inside
+# functions and command substitutions.
+set -eu -o pipefail -o errtrace
+shopt -s inherit_errexit
+
+# Note: this cannot be enabled via config vars, since they are not loaded yet. xtrace output is NOT
+# secret-redacted.
+if [[ "${BUILDPACK_XTRACE:-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+BUILD_DIR="$(cd "${1}" && pwd)"
+CACHE_DIR="$(mkdir -p "${2}" && cd "${2}" && pwd)"
+ENV_DIR="${3}"
+
+# The absolute path to the root of the buildpack.
+BUILDPACK_DIR=$(cd "$(dirname "$(dirname "${BASH_SOURCE[0]}")")" && pwd)
+
+source "${BUILDPACK_DIR}/lib/output.sh"
+source "${BUILDPACK_DIR}/lib/build_data.sh"
+source "${BUILDPACK_DIR}/lib/utils.sh"
+source "${BUILDPACK_DIR}/lib/checks.sh"
+source "${BUILDPACK_DIR}/lib/config.sh"
+source "${BUILDPACK_DIR}/lib/project.sh"
+source "${BUILDPACK_DIR}/lib/apt.sh"
+source "${BUILDPACK_DIR}/lib/deps.sh"
+source "${BUILDPACK_DIR}/lib/toolchain.sh"
+source "${BUILDPACK_DIR}/lib/build.sh"
+source "${BUILDPACK_DIR}/lib/runtime.sh"
+source "${BUILDPACK_DIR}/lib/cache.sh"
+source "${BUILDPACK_DIR}/lib/hooks.sh"
+
+compile_start_time=$(build_data::current_unix_realtime)
+
+build_data::setup
+utils::install_traps
+
+# Per-build scratch space, always removed on exit (also on SIGINT/SIGTERM/SIGHUP).
+CPP_TMP="$(mktemp -d "${TMPDIR:-/tmp}/cpp-buildpack.XXXXXX")"
+utils::register_cleanup "${CPP_TMP}"
+export CPP_TMP BUILD_DIR CACHE_DIR ENV_DIR BUILDPACK_DIR
+umask 022
+
+if [[ "${BUILDPACK_XTRACE:-0}" == "1" ]]; then
+    output::warning <<EOF
+        Warning: BUILDPACK_XTRACE=1 is set. The trace output is NOT redacted and may contain secrets.
+EOF
+fi
+
+output::init_redaction "${ENV_DIR}" "${CPP_TMP}/redact.sed"
+
+checks::bash_version
+if [[ -z "${STACK:-}" ]]; then
+    output::error <<EOF
+        Error: The STACK environment variable is not set.
+
+        Heroku sets STACK automatically (for example heroku-24). When running this buildpack
+        manually, export STACK=heroku-24 first.
+EOF
+    utils::die "checks::stack::unset"
+fi
+checks::ensure_supported_stack "${STACK}"
+checks::os_release "${STACK}"
+checks::duplicate_cpp_buildpack "${BUILD_DIR}"
+checks::existing_cpp_dir_present "${BUILD_DIR}"
+cache::clean_stale_temp
+
+# ---------------------------------------------------------------------------------------------
+# Paths. During the build the app lives in a temp dir, but at runtime it lives in APP_ROOT (/app).
+# A symlink makes every path recorded during the build (pkg-config files, install prefix, library
+# paths) valid at runtime too. CPP_APP_ROOT exists only so the test-suite can run unprivileged.
+# ---------------------------------------------------------------------------------------------
+APP_ROOT="${CPP_APP_ROOT:-/app}"
+CPP_REAL_DIR="${BUILD_DIR}/.heroku/cpp"
+CPP_VIEW_DIR="${APP_ROOT}/.heroku/cpp"
+PROFILE_PATH="${BUILD_DIR}/.profile.d/cpp.sh"
+EXPORT_PATH="${BUILDPACK_DIR}/export"
+export APP_ROOT CPP_REAL_DIR CPP_VIEW_DIR
+
+output::step "C++ buildpack ${CPP_BUILDPACK_VERSION} (stack: ${STACK})"
+build_data::set_string "buildpack_version" "${CPP_BUILDPACK_VERSION}"
+build_data::set_string "stack" "${STACK}"
+
+output::step "Reading configuration"
+config::load "${BUILD_DIR}" "${ENV_DIR}"
+config::print_summary
+config::export_passthrough_env "${ENV_DIR}"
+PROJECT_EXTRA_PRUNE="${CPP_CONFIG[CPP_BUILD_DIR_NAME]}"
+
+mkdir -p "${CPP_REAL_DIR}" "$(dirname "${PROFILE_PATH}")"
+: >"${PROFILE_PATH}"
+: >"${EXPORT_PATH}"
+if [[ "$(realpath "${BUILD_DIR}")" != "$(realpath "${APP_ROOT}")" ]]; then
+    mkdir -p "${APP_ROOT}/.heroku"
+    if [[ -L "${CPP_VIEW_DIR}" ]]; then
+        rm -f "${CPP_VIEW_DIR}"
+    fi
+    ln -nsf "${CPP_REAL_DIR}" "${CPP_VIEW_DIR}"
+fi
+touch "${CPP_REAL_DIR}/.buildpack-ran"
+
+# Runs a `bin/pre_compile` script if the app has one (before project detection, so it may generate files).
+cd "${BUILD_DIR}"
+hooks::run_hook "pre_compile"
+
+# ---------------------------------------------------------------------------------------------
+# Project detection
+# ---------------------------------------------------------------------------------------------
+SOURCE_DIR="$(build::source_dir "${BUILD_DIR}")"
+if [[ ! -d "${SOURCE_DIR}" ]]; then
+    output::error <<EOF
+        Error: CPP_SOURCE_DIR='${CPP_CONFIG[CPP_SOURCE_DIR]}' does not exist in your app.
+EOF
+    utils::die "project::source-dir-missing" "${CPP_CONFIG[CPP_SOURCE_DIR]}"
+fi
+
+BUILD_SYSTEM="$(project::detect_build_system "${SOURCE_DIR}" "${CPP_CONFIG[CPP_BUILD_SYSTEM]}")"
+build_data::set_string "build_system" "${BUILD_SYSTEM}"
+case "${BUILD_SYSTEM}" in
+    none)
+        output::error <<EOF
+        Error: No supported C++ build system was found in '${CPP_CONFIG[CPP_SOURCE_DIR]}'.
+
+        Add a CMakeLists.txt (recommended), a Makefile, or C++ source files (*.cpp, *.cc, *.cxx)
+        to the root of your app, or set CPP_SOURCE_DIR if your project lives in a subdirectory.
+        Currently there are:
+$(ls -1A "${SOURCE_DIR}" | sed 's/^/          /' || true)
+EOF
+        utils::die "project::no-build-system"
+        ;;
+    meson)
+        build::meson_unsupported
+        ;;
+esac
+output::step "Detected build system: ${BUILD_SYSTEM}"
+
+# ---------------------------------------------------------------------------------------------
+# Dependencies and toolchain
+# ---------------------------------------------------------------------------------------------
+output::step "Selecting dependencies"
+deps::select "${SOURCE_DIR}"
+if [[ "${#SELECTED_DEPS[@]}" -eq 0 ]]; then
+    echo "none selected (CPP_DEPS=${CPP_CONFIG[CPP_DEPS]})" | output::indent
+else
+    echo "selected: ${SELECTED_DEPS[*]}${SELECTED_BOOST_COMPONENTS[*]:+ (boost components: ${SELECTED_BOOST_COMPONENTS[*]})}" | output::indent
+fi
+build_data::set_string "deps_selected" "${SELECTED_DEPS[*]:-}"
+
+REQUESTED_COMPILER="$(toolchain::requested_compiler)"
+GENERATOR_REQUEST="${CPP_CONFIG[CPP_GENERATOR]}"
+
+# Only what is missing from the stack image is installed.
+declare -A package_set=()
+while IFS= read -r pkg; do
+    [[ -n "${pkg}" ]] && package_set["${pkg}"]=1
+done < <(
+    deps::missing_packages
+    toolchain::missing_packages "${BUILD_SYSTEM}" "${REQUESTED_COMPILER}" "${GENERATOR_REQUEST}"
+)
+for pkg in ${CPP_CONFIG[CPP_APT_PACKAGES]//,/ }; do
+    package_set["${pkg}"]=1
+done
+PACKAGES_TO_INSTALL=()
+if [[ "${#package_set[@]}" -gt 0 ]]; then
+    while IFS= read -r pkg; do
+        PACKAGES_TO_INSTALL+=("${pkg}")
+    done < <(printf '%s\n' "${!package_set[@]}" | LC_ALL=C sort)
+fi
+build_data::set_string "apt_packages_requested" "${PACKAGES_TO_INSTALL[*]:-}"
+
+if [[ "${#PACKAGES_TO_INSTALL[@]}" -gt 0 ]]; then
+    output::step "System packages needed: ${PACKAGES_TO_INSTALL[*]}"
+
+    LOCKFILE=""
+    LOCK_SHA="none"
+    case "${CPP_CONFIG[CPP_APT_LOCKFILE]}" in
+        0) ;;
+        1 | auto)
+            if [[ -f "${BUILD_DIR}/cpp-apt.lock" ]]; then
+                LOCKFILE="${BUILD_DIR}/cpp-apt.lock"
+                LOCK_SHA="$(utils::sha256_stdin <"${LOCKFILE}")"
+            elif [[ "${CPP_CONFIG[CPP_APT_LOCKFILE]}" == "1" ]]; then
+                output::error <<EOF
+        Error: CPP_APT_LOCKFILE=1 but cpp-apt.lock was not found in the root of your app.
+EOF
+                utils::die "apt::lockfile-missing"
+            fi
+            ;;
+    esac
+
+    FINGERPRINT="$(apt::fingerprint "${STACK}" "${LOCK_SHA}" "${PACKAGES_TO_INSTALL[@]}")"
+    if ! cache::restore_apt "${STACK}" "${FINGERPRINT}"; then
+        apt::install "${LOCKFILE}" "${PACKAGES_TO_INSTALL[@]}"
+        mkdir -p "${CPP_REAL_DIR}/apt"
+        cache::write_apt_meta "${STACK}" "${FINGERPRINT}"
+    fi
+else
+    output::step "No additional system packages needed (the stack image provides everything)"
+    build_data::set_string "cache_status" "not-needed"
+fi
+
+apt::activate_env
+toolchain::select
+if [[ "${#SELECTED_DEPS[@]}" -gt 0 || "${#SELECTED_BOOST_COMPONENTS[@]}" -gt 0 ]]; then
+    output::step "Verifying dependencies"
+    deps::verify
+fi
+
+HAS_NTGCALLS=0
+for dep in "${SELECTED_DEPS[@]+"${SELECTED_DEPS[@]}"}"; do
+    [[ "${dep}" == "ntgcalls" ]] && HAS_NTGCALLS=1
+done
+if [[ "${HAS_NTGCALLS}" == "1" || -n "${CPP_CONFIG[NTGCALLS_URL]}" || -n "${CPP_CONFIG[NTGCALLS_DIR]}" ]]; then
+    deps::setup_ntgcalls "${BUILD_DIR}" "${CACHE_DIR}"
+fi
+
+DETECTED_STANDARD="$(project::detect_standard "${SOURCE_DIR}")"
+toolchain::decide_standard "${DETECTED_STANDARD}"
+toolchain::export_flags "${BUILD_DIR}"
+output::step "Toolchain: ${TOOLCHAIN_COMPILER} ${TOOLCHAIN_VERSION}, C++${TOOLCHAIN_STD} (${TOOLCHAIN_STD_ORIGIN})"
+
+# ---------------------------------------------------------------------------------------------
+# Build
+# ---------------------------------------------------------------------------------------------
+build_start_time=$(build_data::current_unix_realtime)
+BUILD_MARKER="${CPP_TMP}/build-start"
+# Back-dated so that every file produced by the build is newer than the marker (no sleeping needed).
+touch -d '2 seconds ago' "${BUILD_MARKER}"
+
+BUILD_DID_INSTALL=0
+build::run_build_system "${BUILD_SYSTEM}" "${BUILD_DIR}"
+build_data::set_duration "build_duration" "${build_start_time}"
+
+hooks::run_hook "post_compile"
+
+# ---------------------------------------------------------------------------------------------
+# Runtime setup
+# ---------------------------------------------------------------------------------------------
+output::step "Configuring runtime"
+runtime::discover_executables "${BUILD_DIR}" "${BUILD_MARKER}"
+runtime::select_default_executable "${SOURCE_DIR}"
+if [[ "${CPP_CONFIG[CPP_STRIP]}" == "1" ]]; then
+    output::step "Stripping binaries"
+    build::strip_artifacts "${BUILD_DIR}"
+fi
+runtime::install_launcher
+runtime::link_executables
+runtime::register_overlay_lib_dirs
+runtime::register_built_lib_dirs "${BUILD_DIR}"
+runtime::bundle_libraries
+runtime::verify_ffmpeg
+
+if [[ "${#DISCOVERED_EXECUTABLES[@]}" -gt 0 ]]; then
+    echo "executables: $(printf '%s ' "${DISCOVERED_EXECUTABLES[@]##*/}")" | output::indent
+fi
+build_data::set_string "executables" "${DISCOVERED_EXECUTABLES[*]##*/}"
+build_data::set_string "default_executable" "${DEFAULT_EXECUTABLE_NAME}"
+
+runtime::validate_procfile "${BUILD_DIR}"
+runtime::write_profile "${BUILD_DIR}"
+runtime::write_release_metadata
+
+if [[ -n "${DEFAULT_EXECUTABLE_NAME}" ]]; then
+    if [[ -f "${BUILD_DIR}/Procfile" ]]; then
+        echo "Procfile found: Heroku will use it (default executable would be '${DEFAULT_EXECUTABLE_NAME}')" | output::indent
+    else
+        echo "No Procfile: default '${CPP_CONFIG[CPP_PROCESS_TYPE]}' process runs '${DEFAULT_EXECUTABLE_NAME}'" | output::indent
+    fi
+elif [[ ! -f "${BUILD_DIR}/Procfile" ]]; then
+    output::notice <<EOF
+        Note: No executable was found and the app has no Procfile, so no process type is defined.
+
+        That is fine for libraries. For an application, add a Procfile such as:
+          worker: cpp-launch <your-executable>
+EOF
+fi
+
+if [[ "${CPP_CONFIG[CPP_PRUNE_BUILD]}" == "1" ]]; then
+    build::prune "${BUILD_DIR}"
+fi
+
+cache::save_apt
+build_data::set_duration "total_duration" "${compile_start_time}"
+output::step "Build complete"

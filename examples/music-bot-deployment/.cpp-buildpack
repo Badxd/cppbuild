@@ -1,0 +1,15 @@
+# Buildpack settings for a Telegram music-bot worker.
+CPP_COMPILER=gcc
+CPP_STANDARD=20
+CPP_DEPS=openssl,zlib,curl,mongoc,ffmpeg,ntgcalls
+CPP_PROCESS_TYPE=worker
+CPP_LAUNCH_MODE=supervise
+CPP_SHUTDOWN_TIMEOUT=25
+CPP_BUNDLE_LIBS=1
+
+# libntgcalls is never downloaded unverified. Pick ONE of:
+#  (a) commit the library to your repo and point to it (recommended, fully offline):
+NTGCALLS_DIR=vendor/ntgcalls
+#  (b) a pinned download; the SHA-256 is mandatory:
+# NTGCALLS_URL=https://example.com/path/to/ntgcalls-linux-x86_64.tar.gz
+# NTGCALLS_SHA256=<64 hex characters from sha256sum>

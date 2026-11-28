@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# STUB cmake: records its arguments and emulates just enough of configure/build/install to let the
+# buildpack's CMake code path run offline. It is NOT CMake. Tests using it are labelled "stub".
+set -euo pipefail
+echo "cmake $*" >>"${MOCK_CMAKE_LOG:-/dev/null}"
+if [[ "${1:-}" == "--version" ]]; then echo "cmake version 3.28.3 (stub)"; exit 0; fi
+if [[ "${1:-}" == "--build" ]]; then
+    bin="${2}"
+    src="$(cat "${bin}/.stub-source")"
+    exe="$(sed -n -E 's/^add_executable\(([A-Za-z0-9_]+).*/\1/p' "${src}/CMakeLists.txt" | head -n 1)"
+    flags="${CXXFLAGS:-}"
+    # shellcheck disable=SC2086
+    g++ -std=c++20 ${flags} "${src}/main.cpp" -o "${bin}/${exe}"
+    mkdir -p "${bin}/CMakeFiles/x.dir"; echo obj > "${bin}/CMakeFiles/x.dir/main.o"
+    exit 0
+fi
+if [[ "${1:-}" == "--install" ]]; then mkdir -p "${4}/bin"; exit 0; fi
+# configure
+while (($#)); do
+    case "$1" in
+        -S) src="$2"; shift ;;
+        -B) bin="$2"; shift ;;
+    esac
+    shift
+done
+mkdir -p "${bin}"
+echo "${src}" >"${bin}/.stub-source"
+echo "# stub cache" >"${bin}/CMakeCache.txt"

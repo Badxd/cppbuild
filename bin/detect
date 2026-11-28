@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Usage: bin/detect <build-dir>
+# See: https://devcenter.heroku.com/articles/buildpack-api
+#
+# Detection is deliberately a little broader than "can definitely be built", so that `bin/compile` can print a precise, helpful error for incomplete projects.
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+BUILD_DIR="${1}"
+BUILDPACK_DIR=$(cd "$(dirname "$(dirname "${BASH_SOURCE[0]}")")" && pwd)
+
+source "${BUILDPACK_DIR}/lib/output.sh"
+source "${BUILDPACK_DIR}/lib/project.sh"
+
+if [[ -f "${BUILD_DIR}/CMakeLists.txt" ]]; then
+    echo "C++ (CMake)"
+    exit 0
+fi
+
+if [[ -f "${BUILD_DIR}/meson.build" ]]; then
+    echo "C++ (Meson)"
+    exit 0
+fi
+
+# A Makefile alone is not enough: it must look like a
+# C/C++ project, either through its contents or through C++ sources next to it.
+if project::has_makefile "${BUILD_DIR}"; then
+    for makefile in GNUmakefile makefile Makefile; do
+        if [[ -f "${BUILD_DIR}/${makefile}" ]] && grep -qE '(\$\(CXX\)|\$\{CXX\}|CXXFLAGS|g\+\+|clang\+\+|c\+\+|\.cpp|\.cc|\.cxx)' "${BUILD_DIR}/${makefile}"; then
+            echo "C++ (Make)"
+            exit 0
+        fi
+    done
+fi
+
+if project::has_cpp_sources "${BUILD_DIR}"; then
+    if project::has_makefile "${BUILD_DIR}"; then
+        echo "C++ (Make)"
+    else
+        echo "C++"
+    fi
+    exit 0
+fi
+
+output::error <<MSG
+        Error: Your app is configured to use the C++ buildpack,
+        but we couldn't find any supported C++ project files.
+
+        A C++ app on Heroku must have one of the following in the root directory of its source code:
+
+          * CMakeLists.txt   (CMake projects, recommended)
+          * Makefile         (GNU Make projects that build C++ code)
+          * C++ sources      (*.cpp, *.cc, *.cxx, *.c++) in the root or at most 3 path components deep (src/net/x.cpp)
+          * meson.build      (detected, but Meson builds are not supported; the build will explain)
+
+        Currently the root directory of your app contains:
+
+$(ls -1A --indicator-style=slash "${BUILD_DIR}" | sed 's/^/        /' || true)
+
+        If your app already has such a file, check that it:
+
+        1. Is in the top level directory (not a subdirectory).
+        2. Has the correct spelling (the filenames are case-sensitive).
+        3. Isn't listed in '.gitignore' or '.slugignore'.
+        4. Has been added to the Git repository using 'git add --all' and committed.
+
+        For help, see the buildpack's README.md and TROUBLESHOOTING.md.
+MSG
+
+exit 1

@@ -1,0 +1,17 @@
+{
+  "name": "my-music-bot",
+  "description": "Telegram music bot worker (C++20)",
+  "stack": "heroku-24",
+  "buildpacks": [
+    { "url": "https://github.com/Badmunda05/heroku-buildpack-cpp" }
+  ],
+  "env": {
+    "API_ID": { "description": "Telegram API id", "required": true },
+    "API_HASH": { "description": "Telegram API hash", "required": true },
+    "BOT_TOKEN": { "description": "Bot token from @BotFather", "required": true },
+    "MONGO_DB_URI": { "description": "MongoDB connection string (contains credentials)", "required": true }
+  },
+  "formation": {
+    "worker": { "quantity": 1, "size": "standard-1x" }
+  }
+}

@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(greeter CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_library(greet SHARED greet.cpp)
+add_executable(greeter main.cpp)
+target_link_libraries(greeter PRIVATE greet)
+install(TARGETS greeter greet RUNTIME DESTINATION bin LIBRARY DESTINATION lib)

@@ -1,0 +1,3 @@
+# keep the slug small: sources are not needed at runtime
+*.md
+tests/

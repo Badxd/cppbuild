@@ -1,0 +1,8 @@
+{
+  "name": "example-cpp20-worker",
+  "description": "Example C++20 worker built with the universal C++ buildpack",
+  "stack": "heroku-24",
+  "buildpacks": [
+    { "url": "https://github.com/Badmunda05/heroku-buildpack-cpp" }
+  ]
+}

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Offline mock of apt-get for the buildpack test-suite. NOT a real package manager.
+# Repository: $MOCK_APT_REPO/index  lines: name|version|space-separated-deps|installed(0|1)
+#             $MOCK_APT_REPO/debs/<name>_*.deb
+set -euo pipefail
+echo "apt-get $*" >>"${MOCK_APT_LOG:-/dev/null}"
+sim=0 sub=""
+args=("$@")
+i=0
+while ((i < ${#args[@]})); do
+    a="${args[i]}"
+    case "${a}" in
+        -o) i=$((i + 2)); continue ;;
+        -s | --simulate) sim=1 ;;
+        update | install | download) sub="${a}"; i=$((i + 1)); break ;;
+        *) ;;
+    esac
+    i=$((i + 1))
+done
+pkgs=("${args[@]:i}")
+idx="${MOCK_APT_REPO:?}/index"
+
+lookup() { awk -F'|' -v n="$1" '$1 == n { print; exit }' "${idx}"; }
+
+case "${sub}" in
+    update)
+        [[ "${MOCK_APT_FAIL:-}" == "update" ]] && { echo "E: Failed to fetch (mock)" >&2; exit 100; }
+        echo "Reading package lists... Done"
+        ;;
+    install)
+        declare -A seen=()
+        walk() {
+            local name="${1%%=*}" row ver deps installed d
+            [[ -n "${seen[${name}]:-}" ]] && return 0
+            seen["${name}"]=1
+            row="$(lookup "${name}")"
+            if [[ -z "${row}" ]]; then echo "E: Unable to locate package ${name}" >&2; exit 100; fi
+            IFS='|' read -r _ ver deps installed <<<"${row}"
+            for d in ${deps}; do walk "${d}"; done
+            [[ "${installed}" == "1" ]] || echo "Inst ${name} (${ver} Ubuntu:24.04/noble-updates [amd64])"
+        }
+        for p in "${pkgs[@]}"; do [[ "${p}" == -* ]] || walk "${p}"; done
+        ;;
+    download)
+        for p in "${pkgs[@]}"; do
+            name="${p%%=*}"; want=""; [[ "${p}" == *=* ]] && want="${p#*=}"
+            row="$(lookup "${name}")"
+            [[ -n "${row}" ]] || { echo "E: Unable to locate package ${name}" >&2; exit 100; }
+            IFS='|' read -r _ ver _ _ <<<"${row}"
+            if [[ -n "${want}" && "${want}" != "${ver}" ]]; then echo "E: Version '${want}' for '${name}' was not found" >&2; exit 100; fi
+            cp "${MOCK_APT_REPO}"/debs/"${name}"_*.deb .
+        done
+        ;;
+    *) echo "mock apt-get: unsupported: $*" >&2; exit 2 ;;
+esac

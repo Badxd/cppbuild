@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# cpp-check-libs: report why a program cannot load its shared libraries inside a dyno.
+#
+#   heroku run cpp-check-libs                 # checks ffmpeg
+#   heroku run cpp-check-libs ffmpeg ffprobe  # several programs
+#   heroku run cpp-check-libs ./bin/mybot     # a path
+#
+# For every program it prints: where it was found, whether it is dynamically or statically linked, the
+# directories on LD_LIBRARY_PATH (flagging directories that do not exist), every shared library the loader
+# cannot resolve and where in the slug a matching file is, and (for ffmpeg/ffprobe) the result of `-version`.
+#
+# Exit status: 0 everything resolved | 1 at least one problem | 2 usage error or program not found.
+# This tool only reads; it changes nothing and needs no network.
+set -uo pipefail
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    exit 0
+fi
+
+SLUG_LIBS="${CPP_BUILDPACK_HOME:-${HOME:-/app}/.heroku/cpp}"
+targets=("$@")
+[[ "${#targets[@]}" -gt 0 ]] || targets=(ffmpeg)
+problems=0
+notfound=0
+
+# readelf (binutils) may be missing on a minimal run image, so fall back to ldd, which ships with the C library.
+linkage_of() {
+    local file="${1}"
+    if [[ "$(head -c 4 "${file}" 2>/dev/null | od -An -c | tr -d ' ')" != "177ELF" ]]; then
+        echo "not-elf"
+    elif command -v readelf >/dev/null 2>&1; then
+        local program_headers
+        program_headers="$(readelf -lW "${file}" 2>/dev/null || true)"
+        if grep -qE '^[[:space:]]*INTERP' <<<"${program_headers}"; then echo "dynamic"; else echo "static"; fi
+    else
+        # ldd exits non-zero for static programs, so capture its output instead of piping it into grep -q
+        local ldd_output
+        ldd_output="$(ldd "${file}" 2>&1 || true)"
+        if grep -qE 'not a dynamic executable|statically linked' <<<"${ldd_output}"; then echo "static"; else echo "dynamic"; fi
+    fi
+}
+
+echo "LD_LIBRARY_PATH entries:"
+if [[ -z "${LD_LIBRARY_PATH:-}" ]]; then
+    echo "  (empty) - the buildpack's .profile.d/cpp.sh was not sourced; start the process through Heroku or 'heroku run'"
+else
+    IFS=':' read -r -a dirs <<<"${LD_LIBRARY_PATH}"
+    for d in "${dirs[@]}"; do
+        [[ -n "${d}" ]] || continue
+        if [[ -d "${d}" ]]; then echo "  ok       ${d}"; else echo "  MISSING  ${d}"; fi
+    done
+fi
+echo
+
+for target in "${targets[@]}"; do
+    echo "== ${target}"
+    if [[ "${target}" == */* ]]; then
+        path="${target}"
+        [[ -x "${path}" ]] || path=""
+    else
+        path="$(command -v "${target}" 2>/dev/null || true)"
+    fi
+    if [[ -z "${path}" ]]; then
+        echo "  NOT FOUND on PATH. Is it installed (CPP_DEPS=ffmpeg-cli) and was the build successful?"
+        notfound=1
+        echo
+        continue
+    fi
+    path="$(realpath "${path}" 2>/dev/null || echo "${path}")"
+    linkage="$(linkage_of "${path}")"
+    echo "  path:    ${path}"
+    echo "  linkage: ${linkage}"
+    case "${linkage}" in
+        not-elf)
+            echo "  not an ELF executable; nothing to check"
+            echo
+            continue
+            ;;
+        static)
+            echo "  statically linked: no shared libraries are needed"
+            ;;
+        dynamic)
+            if command -v readelf >/dev/null 2>&1; then
+                echo "  loader:  $(readelf -lW "${path}" 2>/dev/null | sed -n 's/.*Requesting program interpreter: \(.*\)\]/\1/p')"
+            fi
+            missing="$(ldd "${path}" 2>/dev/null | awk '/=> not found/ { print $1 }' | LC_ALL=C sort -u)"
+            if [[ -z "${missing}" ]]; then
+                echo "  libraries: all resolved"
+            else
+                problems=1
+                echo "  libraries NOT resolved:"
+                while IFS= read -r lib; do
+                    echo "    - ${lib}"
+                    found="$(find "${SLUG_LIBS}" -name "${lib}*" 2>/dev/null | head -n 3)"
+                    if [[ -n "${found}" ]]; then
+                        while IFS= read -r f; do
+                            echo "        present in the slug at ${f}"
+                            echo "        but ${f%/*} is not on LD_LIBRARY_PATH"
+                        done <<<"${found}"
+                    else
+                        echo "        not present anywhere under ${SLUG_LIBS}"
+                        echo "        install the Debian package that provides it with CPP_APT_PACKAGES"
+                    fi
+                done <<<"${missing}"
+            fi
+            ;;
+    esac
+    case "$(basename "${path}")" in
+        ffmpeg | ffprobe)
+            if out="$("${path}" -version 2>&1)"; then
+                echo "  launch:  ok (${out%%$'\n'*})"
+            else
+                problems=1
+                echo "  launch:  FAILED: ${out%%$'\n'*}"
+            fi
+            ;;
+    esac
+    echo
+done
+
+if [[ "${notfound}" -eq 1 ]]; then exit 2; fi
+if [[ "${problems}" -eq 1 ]]; then
+    echo "RESULT: problems found (see above)"
+    exit 1
+fi
+echo "RESULT: no problems found"
+exit 0

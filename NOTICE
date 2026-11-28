@@ -1,0 +1,3 @@
+Portions adapted from earlier Heroku buildpack infrastructure.
+Copyright (C) 2022 Heroku, Inc. MIT licensed; see LICENSE.upstream.
+C++ modifications are covered by LICENSE.

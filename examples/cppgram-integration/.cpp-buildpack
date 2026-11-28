@@ -1,0 +1,14 @@
+# Buildpack settings for a CppGram-based Telegram project (CMake, C++20).
+# The buildpack respects your CMakeLists.txt: it does not change the standard or the targets.
+CPP_COMPILER=gcc
+CPP_BUILD_SYSTEM=cmake
+CPP_DEPS=openssl,zlib,sqlite3,curl,boost,nlohmann-json
+CPP_BOOST_COMPONENTS=system
+CPP_BUILD_TYPE=Release
+# Build only the bot target (skip examples/tests):
+# CPP_CMAKE_TARGETS=my_bot
+# Name of the executable produced by your CMake target:
+# CPP_EXECUTABLE=my_bot
+CPP_PROCESS_TYPE=worker
+CPP_LAUNCH_MODE=supervise
+CPP_SHUTDOWN_TIMEOUT=25

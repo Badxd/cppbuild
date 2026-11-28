@@ -1,0 +1,5 @@
+# Everything here is optional; these are the defaults made explicit.
+CPP_COMPILER=gcc
+CPP_BUILD_TYPE=Release
+CPP_DEPS=none
+CPP_LAUNCH_MODE=exec

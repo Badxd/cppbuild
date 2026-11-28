@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# cpp-launch: start a C++ program on a Heroku dyno.
+#
+# Usage: cpp-launch <executable-name-or-path> [arguments...]
+#
+# Environment:
+#   CPP_LAUNCH_MODE        exec (default) | supervise
+#   CPP_SHUTDOWN_TIMEOUT   seconds to wait after SIGTERM before SIGKILL in supervise mode (default 25;
+#                          Heroku sends SIGKILL 30 seconds after SIGTERM)
+#
+# exec mode:      replaces this shell with the program, so the program itself receives SIGTERM/SIGINT.
+# supervise mode: runs the program as a child, forwards SIGTERM/SIGINT to it, escalates to SIGKILL after
+#                 the timeout, and exits with the program's exit status (128+N if killed by signal N).
+# Nothing here assumes the program is a web server.
+
+set -uo pipefail
+
+if [[ $# -lt 1 ]]; then
+    echo "cpp-launch: usage: cpp-launch <executable> [arguments...]" >&2
+    exit 64
+fi
+
+target="${1}"
+shift
+
+if [[ "${target}" == */* ]]; then
+    exe="${target}"
+else
+    exe=""
+    if [[ -x "${HOME:-/app}/.heroku/cpp/bin/${target}" ]]; then
+        exe="${HOME:-/app}/.heroku/cpp/bin/${target}"
+    else
+        exe="$(command -v -- "${target}" 2>/dev/null || true)"
+    fi
+fi
+
+if [[ -z "${exe}" || ! -f "${exe}" || ! -x "${exe}" ]]; then
+    echo "cpp-launch: executable '${target}' was not found or is not executable." >&2
+    echo "cpp-launch: set CPP_EXECUTABLE at build time or fix your Procfile." >&2
+    exit 127
+fi
+
+mode="${CPP_LAUNCH_MODE:-exec}"
+timeout="${CPP_SHUTDOWN_TIMEOUT:-25}"
+if [[ ! "${timeout}" =~ ^[0-9]+$ ]]; then
+    timeout=25
+fi
+
+if [[ "${mode}" != "supervise" ]]; then
+    exec "${exe}" "$@"
+fi
+
+child=0
+killer=0
+
+forward_signal() {
+    local sig="${1}"
+    if ((child > 0)); then
+        kill -"${sig}" "${child}" 2>/dev/null || true
+        if ((killer == 0)); then
+            (
+                sleep "${timeout}"
+                kill -KILL "${child}" 2>/dev/null
+            ) &
+            killer=$!
+        fi
+    fi
+}
+
+trap 'forward_signal TERM' TERM
+trap 'forward_signal INT' INT
+
+"${exe}" "$@" &
+child=$!
+
+status=0
+while true; do
+    wait "${child}"
+    status=$?
+    # `wait` returns early (status > 128) when a trapped signal arrives; keep waiting while alive.
+    if kill -0 "${child}" 2>/dev/null; then
+        continue
+    fi
+    break
+done
+
+if ((killer > 0)); then
+    kill "${killer}" 2>/dev/null || true
+fi
+exit "${status}"

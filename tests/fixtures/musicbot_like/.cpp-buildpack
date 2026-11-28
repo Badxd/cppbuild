@@ -1,0 +1,4 @@
+CPP_BUILD_SYSTEM=direct
+CPP_EXECUTABLE=musicbot_mock
+CPP_DEPS=ntgcalls
+NTGCALLS_DIR=vendor/ntgcalls

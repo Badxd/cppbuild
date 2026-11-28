@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Offline mock of curl: "downloads" $MOCK_CURL_FILE to the --output path and logs the invocation.
+set -euo pipefail
+echo "curl $*" >>"${MOCK_CURL_LOG:-/dev/null}"
+out=""
+while (($#)); do
+    case "$1" in
+        --output | -o) out="$2"; shift ;;
+        *) ;;
+    esac
+    shift
+done
+[[ -n "${out}" && -n "${MOCK_CURL_FILE:-}" ]] || { echo "mock curl: nothing to do" >&2; exit 6; }
+cp "${MOCK_CURL_FILE}" "${out}"

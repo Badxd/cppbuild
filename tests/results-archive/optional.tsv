@@ -1,0 +1,3 @@
+90_optional	make_real_clang	SKIP	real	0	clang++ is not installed in this environment
+90_optional	cmake_real_gcc_and_clang_if_available	SKIP	real	0	cmake is not installed in this environment
+90_optional	scripts_shellcheck_if_available	SKIP	real	0	shellcheck is not installed in this environment

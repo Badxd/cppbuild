@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# STUB clang: logs the call and delegates to GCC. It is NOT clang; tests using it only verify the
+# buildpack's compiler-selection logic.
+set -euo pipefail
+name="$(basename "$0")"
+echo "${name} $*" >>"${MOCK_CLANG_LOG:-/dev/null}"
+if [[ "${1:-}" == "--version" ]]; then echo "clang version 18.1.3 (stub)"; exit 0; fi
+if [[ "${name}" == "clang++" ]]; then exec g++ "$@"; else exec gcc "$@"; fi

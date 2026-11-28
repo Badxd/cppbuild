@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Usage: bin/report <build-dir> <cache-dir> <env-dir>
+#
+# Prints build metadata as JSON for both successful and failed builds. Failures here never fail the
+# build, so this must not assume the build ran to completion.
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+CACHE_DIR="${2}"
+BUILDPACK_DIR=$(cd "$(dirname "$(dirname "${BASH_SOURCE[0]}")")" && pwd)
+
+source "${BUILDPACK_DIR}/lib/build_data.sh"
+
+build_data::print_bin_report_json

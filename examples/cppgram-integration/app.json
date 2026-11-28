@@ -1,0 +1,16 @@
+{
+  "name": "my-cppgram-bot",
+  "description": "CppGram-based Telegram bot (worker dyno)",
+  "stack": "heroku-24",
+  "buildpacks": [
+    { "url": "https://github.com/Badmunda05/heroku-buildpack-cpp" }
+  ],
+  "env": {
+    "API_ID": { "description": "Telegram API id from my.telegram.org", "required": true },
+    "API_HASH": { "description": "Telegram API hash from my.telegram.org", "required": true },
+    "BOT_TOKEN": { "description": "Bot token from @BotFather", "required": true }
+  },
+  "formation": {
+    "worker": { "quantity": 1, "size": "basic" }
+  }
+}

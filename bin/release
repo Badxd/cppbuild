@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Usage: bin/release <build-dir>
+# See: https://devcenter.heroku.com/articles/buildpack-api
+#
+# Prints default process types as YAML. If the app has a Procfile, Heroku uses that and this prints
+# nothing. Without a Procfile, the executable chosen at build time becomes the default process, which
+# is a *worker* unless CPP_PROCESS_TYPE=web was configured (C++ apps are not assumed to be web servers).
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+BUILD_DIR="${1}"
+RELEASE_ENV="${BUILD_DIR}/.heroku/cpp/release.env"
+
+if [[ -f "${BUILD_DIR}/Procfile" || ! -f "${RELEASE_ENV}" ]]; then
+    exit 0
+fi
+
+PROCESS_TYPE="" EXECUTABLE="" RUN_ARGS=""
+while IFS= read -r line; do
+    key="${line%%=*}"
+    value="${line#*=}"
+    case "${key}" in
+        PROCESS_TYPE) PROCESS_TYPE="${value}" ;;
+        EXECUTABLE) EXECUTABLE="${value}" ;;
+        RUN_ARGS) RUN_ARGS="${value}" ;;
+        *) ;;
+    esac
+done <"${RELEASE_ENV}"
+
+# Values were validated at build time; re-check defensively since this output is YAML.
+if [[ -z "${EXECUTABLE}" ]]; then
+    exit 0
+fi
+[[ "${PROCESS_TYPE}" =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || exit 0
+[[ "${EXECUTABLE}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.+-]*$ ]] || exit 0
+[[ "${RUN_ARGS}" =~ ^[A-Za-z0-9_@%+=:,./\ \$\{\}-]*$ ]] || RUN_ARGS=""
+
+command=".heroku/cpp/bin/cpp-launch ${EXECUTABLE}"
+if [[ -n "${RUN_ARGS}" ]]; then
+    command="${command} ${RUN_ARGS}"
+fi
+
+cat <<YAML
+---
+default_process_types:
+  ${PROCESS_TYPE}: ${command}
+YAML
