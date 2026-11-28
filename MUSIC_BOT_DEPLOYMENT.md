@@ -57,10 +57,13 @@ only the overlay's three standard library directories, so the loader found `libp
    (`$ORIGIN` entries, standard directories and anything with `..` are ignored) and adds them to `LD_LIBRARY_PATH` at build time and, via
    `.profile.d/cpp.sh`, at runtime. This is not specific to PulseAudio; any package with the same layout is handled. It runs on every build,
    so a cache hit behaves like a fresh install.
-2. Bundles libraries that resolve only on the build image (`CPP_BUNDLE_LIBS`, default `auto`); `ffmpeg` and `ffprobe` from the overlay are now inspected too.
-3. Verifies `ffmpeg`/`ffprobe` with the runtime `LD_LIBRARY_PATH`: dynamic or static, unresolved libraries (`ldd`), and a real `-version` launch.
+2. Recreates the loader-visible names that packages normally create in their `postinst` with `update-alternatives` (`libblas.so.3`, `liblapack.so.3`): the maintainer scripts never run in a rootless unpack, and these packages keep the real files in `blas/`/`lapack/` subdirectories. The scripts are only *read*; only `.so` links under `/usr/lib`/`/lib` are applied, as relative symlinks, without overwriting anything.
+3. Bundles libraries that resolve only on the build image (`CPP_BUNDLE_LIBS`, default `auto`); `ffmpeg` and `ffprobe` from the overlay are now inspected too.
+4. Verifies `ffmpeg`/`ffprobe` with the runtime `LD_LIBRARY_PATH`: dynamic or static, unresolved libraries (`ldd`), and a real `-version` launch.
    With `CPP_STRICT_DEPS=1` (default) a failure stops the build and names the library; with `0` it is a warning recorded in the build data.
-4. Ships `cpp-check-libs` for the dyno: `heroku run cpp-check-libs ffmpeg`.
+5. Ships `cpp-check-libs` for the dyno: `heroku run cpp-check-libs ffmpeg`.
+
+On Ubuntu 24.04 the `ffmpeg` package needs BLAS/LAPACK *transitively* (`ffmpeg` -> `libavfilter9` -> `libsphinxbase3t64` -> `liblapack3` -> `libblas3`); they are in the normal apt closure and need no extra mapping.
 
 Only `libpulse0` (the client library) is installed. The `pulseaudio` server is a *recommended* package and apt is run with `Install-Recommends=false`.
 
@@ -75,6 +78,7 @@ call it by path, and `heroku run cpp-check-libs ./path/to/ffmpeg` will report `l
 * Libraries opened with `dlopen` are invisible to `ldd`; the build-time `-version` launch exercises only the libraries ffmpeg loads at start-up.
 * `ffmpeg` already present on the *build image* is not copied into the slug (a warning explains this).
 * Which libraries the heroku-24 *run image* provides is assumed, not checked; the buildpack therefore bundles what it can see and the check runs on the build image.
+* The first build after updating the buildpack reinstalls the FFmpeg packages: the cached overlay from the previous version lacks the new links and is discarded automatically (`Discarding cache since: ...`).
 * The loader failure was reproduced with the real Ubuntu 24.04 `ffmpeg 6.1.1` and `libpulse0 16.1`, but in a private mount namespace (needs root; the tests skip without it), not on Heroku.
 
 ## Dependencies

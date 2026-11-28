@@ -34,6 +34,7 @@ so older versions of this buildpack produced a dyno that failed with
 `ffmpeg: error while loading shared libraries: libpulsecommon-16.1.so: cannot open shared object file`.
 
 The buildpack now (1) finds such private directories from the `RUNPATH` of the installed libraries and puts them on `LD_LIBRARY_PATH`,
+(1b) recreates SONAME links that packages normally make in `postinst` with `update-alternatives` (for example `libblas.so.3`/`liblapack.so.3`, which `ffmpeg` needs transitively),
 (2) bundles libraries that exist only on the build image, and (3) **fails the build** (`CPP_STRICT_DEPS=1`, the default) if `ffmpeg` cannot
 resolve its libraries or cannot start, naming the missing library. Only the PulseAudio *client library* is installed, never the audio server.
 On a dyno, `heroku run cpp-check-libs ffmpeg` prints the same diagnosis. Details: [Music bots](MUSIC_BOT_DEPLOYMENT.md#ffmpeg-runtime-libraries),
@@ -53,7 +54,7 @@ Keep credentials in Heroku config vars. External libntgcalls downloads require a
 
 ## Verification
 
-- Offline suite, run for the FFmpeg runtime change: **208 passed, 0 failed, 8 skipped** (216 tests; 24 of the passes and 2 of the skips are new FFmpeg/PulseAudio tests). The skips are the real-CMake/`jq` tests (those tools are not installed where the suite ran) and two deliberate markers for things that could not be tested: a real `libntgcalls` binary and a real Heroku dyno. See [BUILD_REPORT.md](BUILD_REPORT.md).
+- Offline suite, run for the FFmpeg runtime change: **223 passed, 0 failed, 8 skipped** (231 tests; 39 of the passes and 2 of the skips are new FFmpeg/PulseAudio/BLAS tests). The skips are the real-CMake/`jq` tests (those tools are not installed where the suite ran) and two deliberate markers for things that could not be tested: a real `libntgcalls` binary and a real Heroku dyno. See [BUILD_REPORT.md](BUILD_REPORT.md).
 - FFmpeg runtime fix: the production error was reproduced with the real Ubuntu 24.04 `ffmpeg` and `libpulse0` in a simulated run image (a mount namespace, **not** a Heroku dyno) and the fix verified there. It has not been run on a real Heroku dyno.
 - Heroku deployment confirmed by owner: C++20 Telegram worker started successfully and responded to `/start` (release v110, 25 November 2026).
 - Real voice streaming and all dependency/toolchain combinations are not verified. Meson is unsupported.

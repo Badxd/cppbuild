@@ -421,6 +421,13 @@ EOF
         server). libpulse0 keeps it in a private pulseaudio/ directory. The buildpack adds that directory to
         LD_LIBRARY_PATH when it is inside the slug; it is not in this one."
     fi
+    if [[ "${unresolved}" == *libblas* || "${unresolved}" == *liblapack* ]]; then
+        hint+="
+        libblas.so.3 / liblapack.so.3 are provided through update-alternatives: the package ships the file in
+        a blas/ or lapack/ subdirectory and its postinst creates the name the loader needs. The buildpack
+        recreates those links when it unpacks the packages; if they are still missing, the overlay was built
+        by an older buildpack version (rebuild without the cache) or the package is not in the slug."
+    fi
     local launch_summary
     launch_summary="$(head -n 3 <<<"${launch_out}" | tr '\n' ' ' | cut -c1-300)"
     local label="Warning"

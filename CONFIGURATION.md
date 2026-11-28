@@ -64,6 +64,7 @@ No new configuration variables were added; existing ones keep their meaning.
 * Libraries that keep companions in a private directory and find them via an absolute `RUNPATH` (for example `libpulse0` →
   `/usr/lib/<arch>/pulseaudio/libpulsecommon-*.so`) are detected automatically from the overlay's ELF files. Their directories are added to
   `LD_LIBRARY_PATH` through `.profile.d/cpp.sh` (always relative to `$HOME`, never to a build path) and to the build's own environment.
+* Libraries that packages expose through `update-alternatives` (for example `libblas.so.3`, `liblapack.so.3`) are linked as relative symlinks inside the overlay when the packages are unpacked (maintainer scripts are never run; their `update-alternatives --install` lines are read).
 * Libraries the build image has but the overlay does not are bundled into `.heroku/cpp/lib` unless `CPP_BUNDLE_LIBS=0`.
 * After bundling, the build runs `ffmpeg -version` (and `ffprobe` if present) with the **runtime** `LD_LIBRARY_PATH` and runs `ldd`; see `CPP_STRICT_DEPS`.
 * `ffmpeg` found on the *build image* (not in the slug) is reported with a warning: the run image is not guaranteed to have it.

@@ -13,7 +13,9 @@
 
 set -euo pipefail
 
-APT_SCHEMA_VERSION="1"
+# Schema 2: overlays now contain the SONAME links declared via update-alternatives (apt::apply_alternatives).
+# Overlays cached with schema 1 lack them and must be rebuilt.
+APT_SCHEMA_VERSION="2"
 
 # Packages that must never be overlaid: replacing parts of the C library or core system packages with
 # copies from an archive can break every program on the dyno.
@@ -149,6 +151,91 @@ function apt::fix_dangling_symlinks() {
             fi
         done
     done < <(find "${real_root}/usr/lib" "${real_root}/lib" -type l -name '*.so*' ! -exec test -e {} \; -print0 2>/dev/null || true)
+}
+
+# Debian packages that offer interchangeable implementations of a library (libblas3, liblapack3, ...) ship the
+# real file in a private subdirectory (usr/lib/<triplet>/blas/libblas.so.3) and let their postinst script create
+# the name the loader looks for (usr/lib/<triplet>/libblas.so.3) with `update-alternatives --install`.
+# `dpkg-deb -x` never runs maintainer scripts, so the overlay would contain the library but not its SONAME link
+# and the dynamic loader reports "libblas.so.3: cannot open shared object file".
+#
+# This reads the `update-alternatives --install <link> <name> <path> <priority>` lines of a package's postinst
+# (the script is only READ, never executed) and prints them tab separated: link, name, path, priority.
+# Usage: apt::alternatives_from_deb <deb-file>
+function apt::alternatives_from_deb() {
+    local deb="${1}" ctrl
+    ctrl="$(mktemp -d "${CPP_TMP:?}/ctrl.XXXXXX")"
+    if dpkg-deb -e "${deb}" "${ctrl}" 2>/dev/null && [[ -f "${ctrl}/postinst" ]]; then
+        # join continuation lines, drop comments, then take the four words after --install
+        sed -e ':a;/\\$/N;s/\\\n[[:space:]]*/ /;ta' "${ctrl}/postinst" | awk '
+            /^[[:space:]]*#/ { next }
+            /update-alternatives/ {
+                for (i = 1; i <= NF; i++) if ($i == "--install" && i + 4 <= NF) {
+                    printf "%s\t%s\t%s\t%s\n", $(i + 1), $(i + 2), $(i + 3), $(i + 4)
+                    break
+                }
+            }' || true
+    fi
+    rm -rf "${ctrl}"
+}
+
+# Only plain shared-library links under /usr/lib or /lib are applied; anything with variables, quotes, spaces or
+# ".." is refused (the postinst is data here, not code).
+function apt::_alternative_is_safe() {
+    local link="${1}" target="${2}" prio="${3}"
+    [[ "${link}" =~ ^/(usr/)?lib/[A-Za-z0-9_./+-]+$ && "${target}" =~ ^/(usr/)?lib/[A-Za-z0-9_./+-]+$ ]] || return 1
+    [[ "${link}" == *..* || "${target}" == *..* ]] && return 1
+    [[ "$(basename "${link}")" =~ \.so(\..+)?$ ]] || return 1
+    [[ "${prio}" =~ ^-?[0-9]+$ ]]
+}
+
+# Creates the SONAME links declared by the unpacked packages, as relative symlinks inside the overlay (so they
+# survive the slug being moved to /app). When several packages offer the same link the highest priority wins,
+# as update-alternatives does. A link is only created when its target exists in the overlay (otherwise the system
+# copy is used) and nothing is overwritten.
+# Usage: apt::apply_alternatives <overlay-root> <deb-file>...
+function apt::apply_alternatives() {
+    local real_root="${1}"
+    shift
+    local deb link name target prio
+    local -a rows=()
+    for deb in "$@"; do
+        [[ -f "${deb}" ]] || continue
+        while IFS=$'\t' read -r link name target prio; do
+            [[ -n "${link}" ]] || continue
+            if apt::_alternative_is_safe "${link}" "${target}" "${prio}"; then
+                rows+=("${link}"$'\t'"${prio}"$'\t'"${target}")
+            elif [[ "${link}" == *.so* ]]; then
+                output::warning <<EOF
+        Warning: Not applying the update-alternatives entry for '${link}' from $(basename "${deb}"):
+        it uses variables or an unusual path that the buildpack will not interpret.
+EOF
+            fi
+        done < <(apt::alternatives_from_deb "${deb}")
+    done
+    [[ "${#rows[@]}" -gt 0 ]] || return 0
+
+    local previous="" dest src count=0
+    local -a created=()
+    while IFS=$'\t' read -r link prio target; do
+        [[ "${link}" == "${previous}" ]] && continue
+        previous="${link}"
+        dest="${real_root}${link}"
+        src="${real_root}${target}"
+        [[ -e "${src}" ]] || continue
+        [[ -e "${dest}" || -L "${dest}" ]] && continue
+        mkdir -p "$(dirname "${dest}")"
+        ln -s "$(realpath -s -m --relative-to="$(dirname "${dest}")" "${src}")" "${dest}"
+        created+=("$(basename "${link}")")
+        count=$((count + 1))
+    done < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort -t $'\t' -k1,1 -k2,2nr -k3,3)
+
+    if [[ "${count}" -gt 0 ]]; then
+        output::step "Linked ${count} shared librar$([[ ${count} -eq 1 ]] && echo y || echo ies) declared via update-alternatives"
+        printf '%s\n' "${created[@]}" | LC_ALL=C sort | sed 's/^/       /'
+    fi
+    build_data::set_raw "apt_alternatives_linked" "${count}"
+    return 0
 }
 
 # Debian ships clang as clang-NN; create the unversioned names (what update-alternatives would do).
@@ -300,6 +387,7 @@ EOF
     done
     LC_ALL=C sort -o "${manifest}" "${manifest}"
 
+    apt::apply_alternatives "${real_root}" "${work}"/debs/*.deb
     apt::rewrite_pc_files "${real_root}" "${view_root}"
     apt::fix_dangling_symlinks "${real_root}"
     apt::link_compiler_names "${real_root}"

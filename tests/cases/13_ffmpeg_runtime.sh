@@ -12,6 +12,7 @@
 # Nothing in this file talks to Telegram, and nothing proves that voice streaming works.
 
 TRIPLET_T="x86_64-linux-gnu"
+source "${REPO_ROOT}/tests/lib/realpkgs.sh"
 
 _ffmpeg_app() {
     fixture make_hello
@@ -39,7 +40,9 @@ _dyno_clean() { env -u LD_LIBRARY_PATH bash -c 'cd "$1"; shift; export HOME="$PW
 _unpack_fake_pulse_and_ffmpeg() {   # <dest>
     local dest="${1}" deb
     mkdir -p "${dest}"
-    for deb in "${T}"/repo/debs/libfakepulse0_*.deb "${T}"/repo/debs/ffmpeg_*.deb; do dpkg-deb -x "${deb}" "${dest}"; done
+    for deb in "${T}"/repo/debs/libfakepulse0_*.deb "${T}"/repo/debs/libfakeblas3_*.deb "${T}"/repo/debs/libfakelapack3_*.deb "${T}"/repo/debs/ffmpeg_*.deb; do
+        dpkg-deb -x "${deb}" "${dest}"      # like apt::install: files only, maintainer scripts are NOT run
+    done
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -86,6 +89,7 @@ test_ffmpeg_missing_companion_library_is_detected_and_resolved_by_private_dir() 
     use_fake_archive
     load_libs
     _unpack_fake_pulse_and_ffmpeg "${T}/ov"
+    apt::apply_alternatives "${T}/ov" "${T}"/repo/debs/*.deb >/dev/null
     local base="${T}/ov/usr/lib/${TRIPLET_T}"
     # exactly the production failure: the main library is found, its private companion is not
     assert_eq "$(runtime::unresolved_libs "${T}/ov/usr/bin/ffmpeg" "${base}")" "libfakepulsecommon-16.1.so"
@@ -340,39 +344,9 @@ test_ffmpeg_fake_ntgcalls_finds_its_pulse_like_dependency_through_the_private_di
 # REAL integration: the real Ubuntu FFmpeg and libpulse0 packages on this machine.
 # ---------------------------------------------------------------------------------------------
 
-_real_ffmpeg_tools_or_skip() {
-    command -v dpkg >/dev/null 2>&1 || skip "dpkg is not available"
-    dpkg -s ffmpeg >/dev/null 2>&1 || skip "the Ubuntu ffmpeg package is not installed on this machine"
-    [[ -x /usr/bin/ffmpeg && -x /usr/bin/ffprobe ]] || skip "/usr/bin/ffmpeg and /usr/bin/ffprobe are required"
-    [[ "$(head -c 4 /usr/bin/ffmpeg | od -An -c | tr -d ' ')" == "177ELF" ]] || skip "/usr/bin/ffmpeg is not an ELF executable"
-}
-
-_runimage_or_skip() {
-    [[ "$(id -u)" == "0" ]] || skip "needs root for a private mount namespace (simulated run image)"
-    unshare -m true 2>/dev/null || skip "mount namespaces are not available here"
-    dpkg -s libpulse0 >/dev/null 2>&1 || skip "libpulse0 is not installed on this machine"
-    [[ -f "/usr/lib/${TRIPLET_T}/pulseaudio/libpulsecommon-16.1.so" ]] || skip "this libpulse0 does not use libpulsecommon-16.1.so"
-}
-
-# Copy the REAL libpulse0 files into an overlay, as apt::install's `dpkg-deb -x` would.
-_real_pulse_overlay() {   # <dest>
-    local dest="${1}" f
-    while IFS= read -r f; do
-        [[ -f "${f}" || -L "${f}" ]] || continue
-        mkdir -p "${dest}$(dirname "${f}")"
-        cp -a "${f}" "${dest}${f}"
-    done < <(dpkg -L libpulse0 | grep -E '\.so')
-}
-
-# Run a command inside the simulated run image with a given LD_LIBRARY_PATH.
-_in_runimage() {   # <ld-library-path> <command...>
-    local ld="${1}"; shift
-    unshare -m bash "${REPO_ROOT}/tests/lib/runimage.sh" env LD_LIBRARY_PATH="${ld}" "$@"
-}
-
 test_real_ffmpeg_is_dynamic_and_launches() {
     kind real "real Ubuntu ffmpeg package on this machine"
-    _real_ffmpeg_tools_or_skip
+    real_ffmpeg_tools_or_skip
     load_libs
     assert_eq "$(runtime::elf_linkage /usr/bin/ffmpeg)" "dynamic"
     assert_eq "$(runtime::elf_linkage /usr/bin/ffprobe)" "dynamic"
@@ -382,18 +356,18 @@ test_real_ffmpeg_is_dynamic_and_launches() {
 
 test_real_libpulsecommon_failure_is_reproduced_and_fixed() {
     kind real "real ffmpeg + real libpulse0 files; the run image is SIMULATED with a mount namespace, not a Heroku dyno"
-    _real_ffmpeg_tools_or_skip
-    _runimage_or_skip
+    real_ffmpeg_tools_or_skip
+    real_runimage_or_skip
     load_libs
     local ov="${T}/real-ov" base
-    _real_pulse_overlay "${ov}"
+    real_runtime_overlay "${ov}"
     base="${ov}/usr/lib/${TRIPLET_T}"
     assert_file "${base}/libpulse.so.0"
     assert_file "${base}/pulseaudio/libpulsecommon-16.1.so"
 
     # 1. WITHOUT the fix (the old LD_LIBRARY_PATH): the exact error from the production log
     local out rc=0
-    out="$(_in_runimage "${base}" /usr/bin/ffmpeg -version 2>&1)" || rc=$?
+    out="$(in_runimage "${base}" /usr/bin/ffmpeg -version 2>&1)" || rc=$?
     [[ "${rc}" != "0" ]] || fail "expected ffmpeg to fail without the private directory on LD_LIBRARY_PATH"
     assert_contains "${out}" "libpulsecommon-16.1.so: cannot open shared object file"
 
@@ -408,30 +382,30 @@ test_real_libpulsecommon_failure_is_reproduced_and_fixed() {
     assert_eq "${dirs}" "/usr/lib/${TRIPLET_T}/pulseaudio"
 
     # 4. WITH the fix: ffmpeg starts
-    out="$(_in_runimage "${ov}${dirs}:${base}" /usr/bin/ffmpeg -version 2>&1)"
+    out="$(in_runimage "${ov}${dirs}:${base}" /usr/bin/ffmpeg -version 2>&1)"
     assert_contains "${out}" "ffmpeg version"
 }
 
 test_real_ffmpeg_reads_decodes_and_encodes_audio_after_runtime_setup() {
     kind real "real ffmpeg/ffprobe + real libpulse0 files in a SIMULATED run image; offline, nothing is sent to Telegram"
-    _real_ffmpeg_tools_or_skip
-    _runimage_or_skip
+    real_ffmpeg_tools_or_skip
+    real_runimage_or_skip
     load_libs
     local ov="${T}/real-ov" base dirs ld
-    _real_pulse_overlay "${ov}"
+    real_runtime_overlay "${ov}"
     base="${ov}/usr/lib/${TRIPLET_T}"
     dirs="$(apt::private_lib_dirs "${ov}")"
     ld="${ov}${dirs}:${base}"
     local work="${T}/media"; mkdir -p "${work}"
 
     # 1. produce a 2 s, 440 Hz, 48 kHz stereo input file (FFmpeg produces output)
-    _in_runimage "${ld}" /usr/bin/ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:duration=2:sample_rate=48000" \
+    in_runimage "${ld}" /usr/bin/ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:duration=2:sample_rate=48000" \
         -ac 2 -c:a pcm_s16le "${work}/in.wav"
     assert_file "${work}/in.wav"
 
     # 2. FFmpeg can READ the media input
     local probe
-    probe="$(_in_runimage "${ld}" /usr/bin/ffprobe -v error -select_streams a:0 \
+    probe="$(in_runimage "${ld}" /usr/bin/ffprobe -v error -select_streams a:0 \
         -show_entries stream=codec_name,sample_rate,channels:format=duration -of default=nw=1 "${work}/in.wav")"
     assert_contains "${probe}" "codec_name=pcm_s16le"
     assert_contains "${probe}" "sample_rate=48000"
@@ -439,16 +413,16 @@ test_real_ffmpeg_reads_decodes_and_encodes_audio_after_runtime_setup() {
     assert_contains "${probe}" "duration=2.0"
 
     # 3. FFmpeg can DECODE it to raw PCM: 2 s * 48000 Hz * 2 channels * 2 bytes = 384000 bytes, and not silence
-    _in_runimage "${ld}" /usr/bin/ffmpeg -nostdin -loglevel error -i "${work}/in.wav" -f s16le -ar 48000 -ac 2 "${work}/out.pcm"
+    in_runimage "${ld}" /usr/bin/ffmpeg -nostdin -loglevel error -i "${work}/in.wav" -f s16le -ar 48000 -ac 2 "${work}/out.pcm"
     assert_eq "$(stat -c %s "${work}/out.pcm")" "384000" "decoded PCM size"
     [[ "$(tr -d '\000' <"${work}/out.pcm" | wc -c)" -gt 1000 ]] || fail "decoded audio is silent"
 
     # 4. FFmpeg can produce the expected ENCODED output (Opus in Ogg, what voice-chat pipelines commonly use)
     if /usr/bin/ffmpeg -hide_banner -encoders 2>/dev/null | grep -q 'libopus'; then
-        _in_runimage "${ld}" /usr/bin/ffmpeg -nostdin -loglevel error -i "${work}/in.wav" -c:a libopus -b:a 64k "${work}/out.opus"
-        probe="$(_in_runimage "${ld}" /usr/bin/ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=nw=1 "${work}/out.opus")"
+        in_runimage "${ld}" /usr/bin/ffmpeg -nostdin -loglevel error -i "${work}/in.wav" -c:a libopus -b:a 64k "${work}/out.opus"
+        probe="$(in_runimage "${ld}" /usr/bin/ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=nw=1 "${work}/out.opus")"
         assert_contains "${probe}" "codec_name=opus"
-        _in_runimage "${ld}" /usr/bin/ffmpeg -nostdin -loglevel error -i "${work}/out.opus" -f s16le -ar 48000 -ac 2 "${work}/round.pcm"
+        in_runimage "${ld}" /usr/bin/ffmpeg -nostdin -loglevel error -i "${work}/out.opus" -f s16le -ar 48000 -ac 2 "${work}/round.pcm"
         local size
         size="$(stat -c %s "${work}/round.pcm")"
         ((size >= 380000 && size <= 392000)) || fail "round-tripped Opus has an unexpected size: ${size}"
@@ -457,19 +431,19 @@ test_real_ffmpeg_reads_decodes_and_encodes_audio_after_runtime_setup() {
 
 test_real_check_libs_diagnoses_the_real_failure_and_the_fix() {
     kind real "real ffmpeg + real libpulse0 files in a SIMULATED run image"
-    _real_ffmpeg_tools_or_skip
-    _runimage_or_skip
+    real_ffmpeg_tools_or_skip
+    real_runimage_or_skip
     load_libs
     local ov="${T}/real-ov" base dirs out rc=0
-    _real_pulse_overlay "${ov}"
+    real_runtime_overlay "${ov}"
     base="${ov}/usr/lib/${TRIPLET_T}"
     dirs="$(apt::private_lib_dirs "${ov}")"
-    out="$(CPP_BUILDPACK_HOME="${ov}" _in_runimage "${base}" bash "${BP}/vendor/cpp-check-libs" /usr/bin/ffmpeg 2>&1)" || rc=$?
+    out="$(CPP_BUILDPACK_HOME="${ov}" in_runimage "${base}" bash "${BP}/vendor/cpp-check-libs" /usr/bin/ffmpeg 2>&1)" || rc=$?
     assert_eq "${rc}" "1"
     assert_contains "${out}" "libpulsecommon-16.1.so"
     assert_contains "${out}" "is not on LD_LIBRARY_PATH"
     rc=0
-    out="$(CPP_BUILDPACK_HOME="${ov}" _in_runimage "${ov}${dirs}:${base}" bash "${BP}/vendor/cpp-check-libs" /usr/bin/ffmpeg 2>&1)" || rc=$?
+    out="$(CPP_BUILDPACK_HOME="${ov}" in_runimage "${ov}${dirs}:${base}" bash "${BP}/vendor/cpp-check-libs" /usr/bin/ffmpeg 2>&1)" || rc=$?
     assert_eq "${rc}" "0"
     assert_contains "${out}" "RESULT: no problems found"
 }

@@ -97,6 +97,8 @@ for target in "${targets[@]}"; do
                         while IFS= read -r f; do
                             echo "        present in the slug at ${f}"
                             echo "        but ${f%/*} is not on LD_LIBRARY_PATH"
+                            echo "        (libraries that live in a subdirectory such as blas/ or pulseaudio/ need either a link in the"
+                            echo "         main library directory, created at build time via update-alternatives, or that directory on the path)"
                         done <<<"${found}"
                     else
                         echo "        not present anywhere under ${SLUG_LIBS}"

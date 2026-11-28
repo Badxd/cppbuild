@@ -91,6 +91,8 @@ $(if [[ "${fail}" -eq 0 ]]; then echo "None."; else awk -F'\t' '$3=="FAIL"{print
 | Music bot (libntgcalls, FFmpeg, MongoDB, worker) | 11_musicbot with a fake libntgcalls and mock archive | mock; **streaming not tested** |
 | FFmpeg CLI runtime libraries, PulseAudio private-directory handling, \`LD_LIBRARY_PATH\` generation, cache restoration, slug relocation, build-time diagnostics, \`cpp-check-libs\` | 13_ffmpeg_runtime: mock apt archive with a fake ffmpeg and a fake PulseAudio-like library (\`mock\` rows) | mock |
 | Real FFmpeg: launch, read, decode, encode after the runtime setup; real \`libpulsecommon\` failure reproduced and fixed | 13_ffmpeg_runtime \`real_*\`: Ubuntu 24.04 ffmpeg 6.1.1 and libpulse0 16.1 installed here, run image **simulated** with a mount namespace (root required; skipped otherwise) | real, but not a Heroku dyno |
+| \`update-alternatives\` SONAME links (\`libblas.so.3\`, \`liblapack.so.3\`): parsing, safety rules, priority, relocation, cache invalidation, lockfile builds, strict failure when a library is truly missing | 14_apt_alternatives: fake libblas/liblapack-like packages with the same layout (\`mock\` rows) and crafted .deb files (\`real\` rows) | mock + real |
+| Real libblas3/liblapack3 + ffmpeg/ffprobe: error reproduced without the links, resolved with them, relocation | 14_apt_alternatives \`real_*\`: real Ubuntu packages repacked with their real maintainer scripts, run image **simulated** (root required; skipped otherwise) | real, but not a Heroku dyno |
 | Real libntgcalls dependency resolution; real Heroku dyno | 13_ffmpeg_runtime: two explicit SKIP markers | **not tested** |
 | Examples | 12_examples | real (direct build) |
 
@@ -136,6 +138,21 @@ Production symptom: \`ffmpeg: error while loading shared libraries: libpulsecomm
 
 Cost: the RUNPATH scan takes about 4 ms per library file (measured: 6.4 s for an extreme 1,631-library overlay); it runs twice per build, only when an apt overlay exists. Limits: a mount-namespace simulation, not a Heroku dyno; root is required (the tests skip otherwise); the mock rows use fake libraries; no Telegram or libntgcalls involvement.
 
+## 6f. FFmpeg runtime fix, part 2: libblas.so.3 / liblapack.so.3
+
+Owner-reported build failure after part 1: \`Unresolved libraries: libblas.so.3 liblapack.so.3\`, launch exit 127.
+
+| Question | Finding (this environment: Ubuntu 24.04.5, ffmpeg 6.1.1-3ubuntu5) |
+|---|---|
+| Direct or transitive? | transitive: \`ffmpeg\` -> \`libavfilter9\` -> \`libsphinxbase3t64\` (NEEDS \`libblas.so.3\`, \`liblapack.so.3\`) -> \`liblapack3\` -> \`libblas3\` |
+| Is the package in the apt closure? | yes (\`libblas3\`, \`liblapack3\`, \`libsphinxbase3t64\`, \`libpocketsphinx3\`, \`libgfortran5\`); extra mapping entries would not help |
+| Why unresolved? | the packages ship the files only as \`usr/lib/<arch>/blas/libblas.so.3[.12.0]\` and \`.../lapack/liblapack.so.3[.12.0]\`; the names in \`usr/lib/<arch>/\` are \`update-alternatives\` links created by \`postinst\`, which \`dpkg-deb -x\` never runs |
+| Does \`apt::prune_overlay\` remove them? | no: it removes only \`usr/share/{doc,man,info,locale,lintian,bash-completion,zsh}\`, \`var\`, \`etc/apt\` (a test confirms the subdirectories survive) |
+| Does the resolver think they are installed? | \`apt-get -s install\` uses the dpkg status of the machine it runs on; if the heroku-24 build image listed them as installed, no files would be downloaded and the names would exist there. The failing \`ldd\` shows they are not resolvable on that image, so the packages were fetched. **The real build log was not available; ask for the \`Resolved packages\` list to confirm.** |
+| Fix | \`apt::apply_alternatives\` reads the \`update-alternatives --install\` lines of each package's \`postinst\` (never executes it) and creates relative symlinks in the overlay; schema 1 -> 2 discards overlays cached without them |
+| Evidence | real libblas3/liblapack3 repacked with their real maintainer scripts: the links are created, \`ffmpeg\`/\`ffprobe\` fail without them with the production error and start with them in a simulated run image |
+| Test-quality check | removing the link step fails 12 of 15 new tests (the other 3 are the parser, prune and by-design reproduction tests); not bumping the schema, not verifying ffprobe, disabling the safety checks and reversing priority each fail exactly the test written for it |
+
 ## 7. What has NOT been verified
 
 * A real Heroku build performed by the assistant (none was). Owner-reported field evidence is summarised in section 6d; it covers one application only and is not test coverage.
@@ -146,6 +163,8 @@ Cost: the RUNPATH scan takes about 4 ms per library file (measured: 6.4 s for an
 * **Real apt behaviour**: the \`apt-get update/-s install/download\` flow follows the established rootless pattern but ran only against a mock. Ubuntu package names were not re-verified against the live archive (no network, no usable package index here).
 * Real OpenSSL, zlib, SQLite3, libcurl, Boost, nlohmann-json, MongoDB C driver and **FFmpeg development-library** builds/links.
 * **FFmpeg on a real Heroku dyno.** The FFmpeg runtime fix was verified against the real Ubuntu 24.04 ffmpeg/libpulse0 in a simulated run image (section 6e), not on Heroku, and the real \`apt-get download\` of the \`ffmpeg\` package closure was not run (no network). Slug size with \`ffmpeg-cli\` was not measured.
+* **That libblas3/liblapack3 are absent from the heroku-24 build image's dpkg status.** The failing \`ldd\` is consistent with it but the real build log was not seen.
+* **More unresolved libraries after BLAS/LAPACK.** The loader reports one at a time; the check reports all \`ldd\` failures, but only against the build image. The whole \`ffmpeg\` closure was not simulated end to end.
 * What the heroku-24 **run image** contains (for example whether libpulse0 or X11/GL libraries are present there) is assumed. The fix does not depend on it: libraries are taken from the slug or bundled.
 * **The real CppGram project** and the real **libntgcalls** (including whether it finds its own dependencies); any voice streaming or Telegram connectivity.
 * ARM64 (heroku-24 arm64 variants), Heroku CI (\`bin/test-compile\` was only run as a wrapper), shellcheck.

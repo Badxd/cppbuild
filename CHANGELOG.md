@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: FFmpeg runtime fix, part 2 (libblas.so.3 / liblapack.so.3)
+
+After the PulseAudio fix, the build-time verification correctly reported `libblas.so.3` and `liblapack.so.3` as unresolved.
+
+* Cause: on Ubuntu 24.04 `ffmpeg` needs them *transitively* (`ffmpeg` -> `libavfilter9` -> `libsphinxbase3t64` -> `liblapack3` -> `libblas3`), so the apt closure already contains both packages and they were already unpacked into the overlay. But `libblas3`/`liblapack3` ship the real files in `blas/` and `lapack/` subdirectories and let their `postinst` create the loader-visible names with `update-alternatives --install`. The overlay is unpacked with `dpkg-deb -x`, which never runs maintainer scripts, so the names did not exist. Adding packages to the `ffmpeg-cli` mapping would therefore not have helped. `apt::prune_overlay` is not involved (it removes only docs, man pages, `/var`, `/etc/apt`).
+* `lib/apt.sh`: new `apt::alternatives_from_deb` (reads, never executes, the `update-alternatives --install <link> <name> <path> <priority>` lines of a package's `postinst`) and `apt::apply_alternatives` (creates those shared-library links inside the overlay as relative symlinks; highest priority wins; never overwrites; only `/usr/lib` and `/lib` `.so` links, no variables, quotes or `..`; skips links whose target is not in the overlay). Called from `apt::install` after unpacking. Nothing about an architecture or a particular library is hardcoded: the paths come from the packages. It also fixes any other package that relies on the same mechanism, and `*-dev` `libfoo.so` links declared that way.
+* `APT_SCHEMA_VERSION` 1 -> 2: overlays cached by the previous version lack these links and would otherwise be reused (the package set is unchanged, so the old fingerprint still matched). The first build after updating therefore reinstalls the packages; the log says `Discarding cache since: The set of system packages to install has changed`.
+* `lib/runtime.sh`, `vendor/cpp-check-libs`: when `libblas`/`liblapack` are unresolved the messages explain the `update-alternatives` mechanism.
+* Unchanged: strict verification, the PulseAudio private-directory fix, `ffmpeg` *and* `ffprobe` verification, `CPP_*` variables, lockfile format and version resolution.
+* Tests: new `tests/cases/14_apt_alternatives.sh` (15 tests: 9 mock, 6 real), shared real-package helpers in `tests/lib/realpkgs.sh`, fake `libfakeblas3`/`libfakelapack3` packages and an `ffprobe` double in `tests/lib/fakerepo.sh`; the simulated run image (`tests/lib/runimage.sh`) now also hides the system `blas/` and `lapack/` directories. Full suite: 223 passed, 0 failed, 8 skipped.
+* Not verified: a real Heroku dyno. Whether the heroku-24 build image's dpkg status already lists `libblas3`/`liblapack3` could not be checked (the failing `ldd` shows the names were not resolvable there). More unresolved libraries could appear after these two.
+
 ## Unreleased: FFmpeg runtime fix
 
 Fixes `ffmpeg: error while loading shared libraries: libpulsecommon-16.1.so` on dynos (root cause: libpulse0's private `pulseaudio/`

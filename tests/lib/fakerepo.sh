@@ -147,14 +147,47 @@ EOF
         -Wl,--enable-new-dtags -Wl,-rpath,"/usr/lib/${TRIPLET}/fakepulseaudio"
     mkdeb "${repo}" libfakepulse0 "16.1-1fake" "" 0 "${s}"
 
+    # libfakeblas.so.3 / libfakelapack.so.3 mimic Debian's libblas3 / liblapack3: the real file lives in a
+    # SUBDIRECTORY and the name the loader needs (usr/lib/<triplet>/libfakeblas.so.3) is only created by the
+    # package's postinst through update-alternatives, which `dpkg-deb -x` never runs. lapack needs blas, so blas is
+    # a TRANSITIVE dependency of ffmpeg, as it is in Ubuntu (ffmpeg -> libavfilter9 -> libsphinxbase3t64 -> liblapack3 -> libblas3).
+    b="${work}/fakeblas"; mkdir -p "${b}/usr/lib/${TRIPLET}/fakeblas" "${b}/DEBIAN"
+    echo 'int fakeblas_value(void){ return 3; }' >"${work}/fb.c"
+    gcc -shared -fPIC -Wl,-soname,libfakeblas.so.3 -o "${b}/usr/lib/${TRIPLET}/fakeblas/libfakeblas.so.3" "${work}/fb.c"
+    cat >"${b}/DEBIAN/postinst" <<EOF
+#!/bin/sh
+
+set -e
+
+update-alternatives --install /usr/lib/${TRIPLET}/libfakeblas.so.3 \\
+                    libfakeblas.so.3-${TRIPLET} /usr/lib/${TRIPLET}/fakeblas/libfakeblas.so.3 10
+
+exit 0
+EOF
+    chmod 755 "${b}/DEBIAN/postinst"
+    mkdeb "${repo}" libfakeblas3 "3.12.0-3fake" "" 0 "${b}"
+
+    l="${work}/fakelapack"; mkdir -p "${l}/usr/lib/${TRIPLET}/fakelapack" "${l}/DEBIAN"
+    echo 'int fakeblas_value(void); int fakelapack_value(void){ return fakeblas_value() * 10 + 4; }' >"${work}/fl.c"
+    gcc -shared -fPIC -Wl,-soname,libfakelapack.so.3 -o "${l}/usr/lib/${TRIPLET}/fakelapack/libfakelapack.so.3" "${work}/fl.c" \
+        -L"${b}/usr/lib/${TRIPLET}/fakeblas" -l:libfakeblas.so.3
+    # same multi-line layout (backslash continuation with tabs) as the real liblapack3 postinst
+    printf '#!/bin/sh\n\nset -e\n\nupdate-alternatives --install /usr/lib/%s/libfakelapack.so.3 \\\n                    libfakelapack.so.3-%s \\\n\t            /usr/lib/%s/fakelapack/libfakelapack.so.3 10\n\nexit 0\n' \
+        "${TRIPLET}" "${TRIPLET}" "${TRIPLET}" >"${l}/DEBIAN/postinst"
+    chmod 755 "${l}/DEBIAN/postinst"
+    mkdeb "${repo}" libfakelapack3 "3.12.0-3fake" "libfakeblas3" 0 "${l}"
+
+    # ffmpeg and ffprobe test doubles; both use the fake PulseAudio-like AND the fake LAPACK library
     s2="${work}/fakeffmpeg"; mkdir -p "${s2}/usr/bin"
     cat >"${work}/ff.c" <<'EOF'
 #include <stdio.h>
 #include <string.h>
 int fakepulse_value(void);
+int fakelapack_value(void);
 int main(int argc, char** argv) {
     if (argc > 1 && strcmp(argv[1], "-version") == 0) {
         printf("ffmpeg version fake-6.1.1 (test double, pulse=%d)\n", fakepulse_value());
+        printf("fake lapack=%d\n", fakelapack_value());
         return 0;
     }
     fprintf(stderr, "fake ffmpeg: only -version is implemented\n");
@@ -162,8 +195,10 @@ int main(int argc, char** argv) {
 }
 EOF
     gcc -O1 -o "${s2}/usr/bin/ffmpeg" "${work}/ff.c" \
-        -L"${s}/usr/lib/${TRIPLET}" -l:libfakepulse.so.0 -Wl,-rpath-link,"${s}/usr/lib/${TRIPLET}/fakepulseaudio"
-    mkdeb "${repo}" ffmpeg "7:6.1.1-3fake1" "libfakepulse0" 0 "${s2}"
+        -L"${s}/usr/lib/${TRIPLET}" -l:libfakepulse.so.0 -Wl,-rpath-link,"${s}/usr/lib/${TRIPLET}/fakepulseaudio" \
+        -L"${l}/usr/lib/${TRIPLET}/fakelapack" -l:libfakelapack.so.3 -Wl,-rpath-link,"${b}/usr/lib/${TRIPLET}/fakeblas"
+    cp "${s2}/usr/bin/ffmpeg" "${s2}/usr/bin/ffprobe"
+    mkdeb "${repo}" ffmpeg "7:6.1.1-3fake1" "libfakepulse0 libfakelapack3" 0 "${s2}"
 
     # libc6 appears in the index so the mock can resolve it; the buildpack must never overlay it.
     echo "libc6|2.39-0ubuntu8.6||0" >>"${repo}/index"
