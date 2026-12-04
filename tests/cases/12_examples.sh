@@ -10,11 +10,25 @@ test_examples_all_configuration_files_validate() {
 }
 
 test_examples_app_json_files_are_well_formed_json() {
-    command -v jq >/dev/null 2>&1 || skip "jq (test-only JSON validator) is not available"
-    local f
+    # jq when present, otherwise python3's json module: either one is a real validator (the test is not skipped
+    # just because jq is not installed).
+    local f validator=""
+    if command -v jq >/dev/null 2>&1; then validator="jq"
+    elif command -v python3 >/dev/null 2>&1; then validator="python3"
+    else skip "neither jq nor python3 is available to validate JSON"
+    fi
     for f in "${REPO_ROOT}"/examples/*/app.json; do
-        jq -e 'type == "object"' "${f}" || fail "${f} is not valid JSON"
+        if [[ "${validator}" == "jq" ]]; then
+            jq -e 'type == "object"' "${f}" >/dev/null || fail "${f} is not valid JSON"
+        else
+            python3 -c 'import json,sys; assert isinstance(json.load(open(sys.argv[1])), dict)' "${f}" || fail "${f} is not valid JSON"
+        fi
     done
+    # negative control: the validator must reject broken JSON
+    printf '{"a": ' >"${T}/broken.json"
+    if [[ "${validator}" == "jq" ]]; then ! jq -e . "${T}/broken.json" >/dev/null 2>&1 || fail "validator accepted broken JSON"
+    else ! python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "${T}/broken.json" 2>/dev/null || fail "validator accepted broken JSON"
+    fi
 }
 
 test_examples_contain_no_real_credentials() {

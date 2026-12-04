@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# MOCK of the Heroku CLI for tests/cases/20_live_script.sh. It never talks to Heroku: it returns canned output and
+# lets a test switch individual checks to a failing state through MOCK_HEROKU_* variables.
+cmd="${1:-}"; shift || true
+case "${cmd}" in
+    auth:whoami) [[ "${MOCK_HEROKU_LOGIN:-yes}" == "no" ]] && { echo " ›   Error: not logged in"; exit 1; }; echo "owner@example.invalid" ;;
+    apps:info) echo "=== demo-app"; echo "Stack: heroku-24" ;;
+    buildpacks) echo "=== demo-app Buildpack URL"; echo "https://github.com/Badmunda05/heroku-buildpack-cpp" ;;
+    config) printf '{\n  "CPP_DEPS": "ffmpeg-cli,ntgcalls",\n  "NTGCALLS_URL": "https://example.invalid/x",\n  "API_TOKEN": "s3cr3t-value-needle"\n}\n' ;;
+    logs)
+        echo "2026-11-29T00:00:01+00:00 app[worker.1]: [INFO] Assistant 1: streaming in chat"
+        [[ "${MOCK_HEROKU_LOGS:-ok}" == "loader" ]] && echo "2026-11-29T00:00:02+00:00 app[worker.1]: ffmpeg: error while loading shared libraries: libpulsecommon-16.1.so: cannot open shared object file"
+        exit 0 ;;
+    ps) echo "=== worker (Standard-1X): ./build/app (1)"; echo "worker.1: up 2026/11/29 00:00:00 +0000 (~ 1h ago)" ;;
+    run)
+        last="${*: -1}"
+        if [[ "${last}" == "cpp-check-libs ffmpeg ffprobe" ]]; then
+            if [[ "${MOCK_HEROKU_LIBS:-ok}" == "bad" ]]; then echo "libraries NOT resolved: libblas.so.3"; echo "RESULT: problems found (see above)"; exit 1; fi
+            echo "RESULT: no problems found"; exit 0
+        fi
+        if [[ "${last}" == cpp-check-libs\ /app/* ]]; then echo "linkage: shared-library"; echo "RESULT: no problems found"; exit 0; fi
+        if [[ "${last}" == echo\ * ]]; then
+            script="$(sed -E 's/^echo ([A-Za-z0-9+\/=]+) .*/\1/' <<<"${last}" | base64 -d)"
+            case "${script}" in
+                *"# step: media"*) echo "MEDIA_OK decode=384000"; echo "MEDIA_OK opus=9000" ;;
+                *"# step: find-ntgcalls"*) [[ "${MOCK_HEROKU_NTG:-present}" == "none" ]] || echo "/app/.heroku/cpp/ntgcalls/lib/libntgcalls.so" ;;
+            esac
+            exit 0
+        fi
+        echo "mock heroku: unhandled run: ${last}" >&2; exit 9 ;;
+    *) echo "mock heroku: unsupported: ${cmd} $*" >&2; exit 9 ;;
+esac

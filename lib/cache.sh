@@ -61,7 +61,7 @@ function cache::restore_apt() {
     fi
 
     output::step "Restoring cached system packages"
-    rm -rf "${CPP_REAL_DIR}/apt"
+    rm -rf "${CPP_REAL_DIR:?}/apt"
     mkdir -p "${CPP_REAL_DIR}"
     # Hard links when the cache and build directory share a filesystem (fast), otherwise a copy.
     cp -a --link "${cached}" "${CPP_REAL_DIR}/apt" 2>/dev/null || cp -a "${cached}" "${CPP_REAL_DIR}/apt"
@@ -87,7 +87,7 @@ function cache::save_apt() {
     root="$(cache::root)"
     mkdir -p "${root}"
 
-    if [[ ! -d "${CPP_REAL_DIR}/apt/root" || ! -f "${CPP_REAL_DIR}/apt/meta" ]]; then
+    if [[ ! -d "${CPP_REAL_DIR:?}/apt/root" || ! -f "${CPP_REAL_DIR}/apt/meta" ]]; then
         rm -rf "${root}/apt"
         return 0
     fi

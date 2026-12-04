@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Everything the suite can use. With these installed every test runs except the two that need a live Heroku dyno
+  # or a real libntgcalls (see tests/live/ and VERIFICATION.md). ShellCheck is installed only in the lint job.
+  TEST_PACKAGES: >-
+    build-essential cmake ninja-build clang jq pkg-config binutils unzip git python3
+    libssl-dev zlib1g-dev libsqlite3-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev
+    ffmpeg libpulse0 libblas3 liblapack3
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ShellCheck
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck python3
+      - name: bash -n and the bug-class scan
+        run: bash tests/lint.sh
+      - name: ShellCheck (report, annotate, and prepare an auto-fix patch)
+        run: |
+          shellcheck --version | sed -n 2p
+          FILES="bin/* lib/*.sh vendor/*"
+          OPTS="-x -s bash --severity=warning -e SC1090,SC1091"
+          # shellcheck disable=SC2086
+          shellcheck $OPTS -f gcc  $FILES > shellcheck.txt  || true
+          # shellcheck disable=SC2086
+          shellcheck $OPTS -f diff $FILES > shellcheck-fixes.diff || true
+          n=$(grep -c ': \(warning\|error\):' shellcheck.txt || true)
+          {
+            echo "### ShellCheck: ${n} finding(s) at severity warning or above"
+            if [ "${n}" -gt 0 ]; then
+              echo '```'; head -n 60 shellcheck.txt; echo '```'
+              if [ -s shellcheck-fixes.diff ]; then
+                echo "An auto-fix patch is in the **shellcheck** artifact: \`git apply shellcheck-fixes.diff\` (review it first; not every finding is auto-fixable)."
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          # one annotation per finding on the commit/PR
+          sed -nE 's#^([^:]+):([0-9]+):([0-9]+): (warning|error): (.*)#::\4 file=\1,line=\2,col=\3::\5#p' shellcheck.txt
+          # Findings are reported but only fail the job when the repository variable STRICT_SHELLCHECK is 1.
+          if [ "${n}" -gt 0 ] && [ "${STRICT_SHELLCHECK:-0}" = "1" ]; then exit 1; fi
+        env:
+          STRICT_SHELLCHECK: ${{ vars.STRICT_SHELLCHECK }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shellcheck
+          path: |
+            shellcheck.txt
+            shellcheck-fixes.diff
+
+  test:
+    runs-on: ubuntu-24.04     # same base as the heroku-24 stack
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $TEST_PACKAGES
+      - name: Tool versions
+        run: |
+          g++ --version | head -1; clang++ --version | head -1; cmake --version | head -1
+          ffmpeg -version | head -1; jq --version; git --version
+      - name: Full test suite, including the optional Clang/CMake tests
+        # Root: the FFmpeg tests simulate a minimal run image with a private mount namespace.
+        run: sudo -E env "PATH=$PATH" bash tests/run_tests.sh --optional 2>&1 | tee test-run.log
+      - name: Job summary
+        if: always()
+        run: bash tests/tools/summarize_results.sh >> "$GITHUB_STEP_SUMMARY"
+      - name: Gate - zero failures, zero unexpected skips
+        # Allowed skips: the two live-Heroku markers, and the ShellCheck test (ShellCheck runs in the lint job).
+        env:
+          ALLOWED_SKIPS: '^(real_libntgcalls_binary_is_not_available_offline|real_heroku_dyno_is_not_available|scripts_shellcheck_if_available)$'
+        run: bash tests/tools/check_results.sh
+      - name: Package checksums
+        run: sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: |
+            tests/results/latest.tsv
+            test-run.log
+
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $TEST_PACKAGES
+      - name: Approximate coverage (xtrace based; see tests/coverage.sh for its limits)
+        run: sudo -E env "PATH=$PATH" bash tests/coverage.sh
+      - name: Job summary
+        run: |
+          { echo '### Approximate coverage'; echo '```'; cat tests/results/coverage/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            tests/results/coverage/summary.txt
+            tests/results/coverage/uncovered-functions.txt
+            tests/results/coverage/uncovered-lines.txt

@@ -46,6 +46,7 @@ case "${sub}" in
             name="${p%%=*}"; want=""; [[ "${p}" == *=* ]] && want="${p#*=}"
             row="$(lookup "${name}")"
             [[ -n "${row}" ]] || { echo "E: Unable to locate package ${name}" >&2; exit 100; }
+            [[ "${MOCK_APT_DOWNLOAD_SKIP:-}" == "${name}" ]] && continue   # test knob: a download that silently yields no file
             IFS='|' read -r _ ver _ _ <<<"${row}"
             if [[ -n "${want}" && "${want}" != "${ver}" ]]; then echo "E: Version '${want}' for '${name}' was not found" >&2; exit 100; fi
             cp "${MOCK_APT_REPO}"/debs/"${name}"_*.deb .

@@ -41,7 +41,7 @@ heroku run cpp-check-libs ffmpeg ffprobe ./my_bot
 heroku run 'echo $LD_LIBRARY_PATH | tr : "\n"'
 heroku run 'ldd $(command -v ffmpeg) | grep "not found"'
 ```
-Exit status of `cpp-check-libs`: 0 = no problem, 1 = a library is unresolved or the program fails to start, 2 = program not found. It only reads; it changes nothing. It cannot see libraries that a program loads at run time with `dlopen`.
+`cpp-check-libs` also accepts a shared library such as `libntgcalls.so` (it reports `linkage: shared-library` and checks that library's dependencies). Exit status of `cpp-check-libs`: 0 = no problem, 1 = a library is unresolved or the program fails to start, 2 = program not found. It only reads; it changes nothing. It cannot see libraries that a program loads at run time with `dlopen`.
 
 ## Reproducing a build locally
 

@@ -16,7 +16,7 @@ Only non-default `CPP_*`/`NTGCALLS_*` settings are printed to the build log; `NT
 | Setting | Values (default) | Meaning |
 |---|---|---|
 | `CPP_COMPILER` | `auto`\|`gcc`\|`clang` (`auto` = gcc) | `clang` uses the stack's Clang if present, otherwise installs `clang` from the Ubuntu archive. |
-| `CPP_STANDARD` | `auto`\|`17`\|`20` (`auto`) | Used **only when the project does not request a standard itself**. `auto` means C++20 (C++17 if the compiler is too old). A conflicting project setting wins, with a warning. |
+| `CPP_STANDARD` | `auto`\|`17`\|`20` (`auto`) | Used **only when the project does not request a standard itself**. `auto` means C++20 (C++17 if the compiler is too old). A conflicting project setting wins, with a warning. C++23 cannot be selected here (by design); a project whose own build files request C++23 (`-std=c++23`, `CMAKE_CXX_STANDARD 23`) is built with it. |
 | `CPP_BUILD_TYPE` | `Release`\|`Debug`\|`RelWithDebInfo`\|`MinSizeRel` (`Release`) | CMake build type / direct-compile optimisation level. |
 | `CPP_JOBS` | `auto` or 1-64 (`auto` = min(cores, 4)) | Parallel jobs. Kept low by default to avoid exhausting build-dyno memory. |
 | `CPP_REPRODUCIBLE` | `0`\|`1` (`1`) | Adds `-ffile-prefix-map` (strips the random build directory), `ZERO_AR_DATE=1`, and `SOURCE_DATE_EPOCH` from Git if available. Makefiles that *assign* (not append) `CXXFLAGS` can drop these flags. |

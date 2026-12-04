@@ -24,20 +24,24 @@ targets=("$@")
 problems=0
 notfound=0
 
-# readelf (binutils) may be missing on a minimal run image, so fall back to ldd, which ships with the C library.
+# Prints: not-elf | static | dynamic (an executable that needs the loader) | shared-library (a .so, such as libntgcalls).
+# ldd decides static versus dynamic (it ships with the C library); readelf (binutils, possibly missing on a
+# minimal run image) only tells an executable from a shared library.
 linkage_of() {
-    local file="${1}"
+    local file="${1}" ldd_output program_headers
     if [[ "$(head -c 4 "${file}" 2>/dev/null | od -An -c | tr -d ' ')" != "177ELF" ]]; then
         echo "not-elf"
+        return
+    fi
+    # ldd exits non-zero for static programs, so capture its output instead of piping it into grep -q
+    ldd_output="$(ldd "${file}" 2>&1 || true)"
+    if grep -qE 'not a dynamic executable|statically linked' <<<"${ldd_output}"; then
+        echo "static"
     elif command -v readelf >/dev/null 2>&1; then
-        local program_headers
         program_headers="$(readelf -lW "${file}" 2>/dev/null || true)"
-        if grep -qE '^[[:space:]]*INTERP' <<<"${program_headers}"; then echo "dynamic"; else echo "static"; fi
+        if grep -qE '^[[:space:]]*INTERP' <<<"${program_headers}"; then echo "dynamic"; else echo "shared-library"; fi
     else
-        # ldd exits non-zero for static programs, so capture its output instead of piping it into grep -q
-        local ldd_output
-        ldd_output="$(ldd "${file}" 2>&1 || true)"
-        if grep -qE 'not a dynamic executable|statically linked' <<<"${ldd_output}"; then echo "static"; else echo "dynamic"; fi
+        echo "dynamic"
     fi
 }
 
@@ -80,8 +84,8 @@ for target in "${targets[@]}"; do
         static)
             echo "  statically linked: no shared libraries are needed"
             ;;
-        dynamic)
-            if command -v readelf >/dev/null 2>&1; then
+        dynamic | shared-library)
+            if [[ "${linkage}" == "dynamic" ]] && command -v readelf >/dev/null 2>&1; then
                 echo "  loader:  $(readelf -lW "${path}" 2>/dev/null | sed -n 's/.*Requesting program interpreter: \(.*\)\]/\1/p')"
             fi
             missing="$(ldd "${path}" 2>/dev/null | awk '/=> not found/ { print $1 }' | LC_ALL=C sort -u)"

@@ -1,0 +1,144 @@
+bin/compile:160: done < <(
+bin/compile:161: deps::missing_packages
+bin/compile:162: toolchain::missing_packages "${BUILD_SYSTEM}" "${REQUESTED_COMPILER}" "${GENERATOR_REQUEST}"
+bin/compile:171: done < <(printf '%s\n' "${!package_set[@]}" | LC_ALL=C sort)
+bin/compile:181: 0) ;;
+bin/detect:39: echo "C++ (Make)"
+bin/release:27: *) ;;
+bin/release:29: done <"${RELEASE_ENV}"
+lib/apt.sh:82: done < <(readelf -d "${file}" 2>/dev/null | sed -n -E 's/.*\((RPATH|RUNPATH)\)[^[]*\[(.*)\].*/\2/p' | tr ':' '\n' || true)
+lib/apt.sh:83: done < <(find "${root}/usr/lib" "${root}/lib" "${root}/usr/bin" -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) -print0 2>/dev/nu
+lib/apt.sh:101: done < <(apt::private_lib_dirs "${root}")
+lib/apt.sh:153: done < <(find "${real_root}/usr/lib" "${real_root}/lib" -type l -name '*.so*' ! -exec test -e {} \; -print0 2>/dev/null || true)
+lib/apt.sh:171: /^[[:space:]]*#/ { next }
+lib/apt.sh:172: /update-alternatives/ {
+lib/apt.sh:173: for (i = 1; i <= NF; i++) if ($i == "--install" && i + 4 <= NF) {
+lib/apt.sh:174: printf "%s\t%s\t%s\t%s\n", $(i + 1), $(i + 2), $(i + 3), $(i + 4)
+lib/apt.sh:175: break
+lib/apt.sh:214: done < <(apt::alternatives_from_deb "${deb}")
+lib/apt.sh:231: done < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort -t $'\t' -k1,1 -k2,2nr -k3,3)
+lib/apt.sh:282: -o debug::nolocking=true
+lib/apt.sh:283: -o "dir::cache=${work}/cache"
+lib/apt.sh:284: -o "dir::state=${work}/state"
+lib/apt.sh:285: -o APT::Install-Recommends=false
+lib/apt.sh:286: -o Acquire::Retries=3
+lib/apt.sh:323: done <"${lockfile}"
+lib/apt.sh:337: done < <(printf '%s\n' "${simulation}" | apt::_parse_simulation | LC_ALL=C sort -u)
+lib/build.sh:116: done < <(build::cmake_configure_args "${source_dir}" "${binary_dir}" "${install_prefix}")
+lib/build.sh:178: make_args+=("CXX=${cxx_cmd}")
+lib/build.sh:214: done < <(project::cpp_sources "${source_dir}")
+lib/build.sh:235: output::error <<EOF
+lib/build.sh:240: utils::die "build::direct-pkgconfig" "${modules[*]}"
+lib/build.sh:294: meson) build::meson_unsupported ;;
+lib/build.sh:295: *) utils::abort_internal_error "Unhandled build system: ${system}" ;;
+lib/build.sh:306: targets+=("${file}")
+lib/build.sh:307: done < <(find "${build_dir}/${CPP_CONFIG[CPP_BUILD_DIR_NAME]}" "${CPP_REAL_DIR}/install" -type f -name '*.so*' -not -path '*/CMakeFiles/*' -
+lib/build_data.sh:36: value="null"
+lib/build_data.sh:43: mkdir -p "$(dirname "${BUILD_DATA_FILE}")"
+lib/build_data.sh:44: : >"${BUILD_DATA_FILE}"
+lib/build_data.sh:76: (
+lib/build_data.sh:91: function esc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
+lib/build_data.sh:92: BEGIN { printf "{" }
+lib/build_data.sh:93: { printf "%s\n  \"%s\": ", (NR > 1 ? "," : ""), esc($1);
+lib/build_data.sh:94: if ($2 == "raw") printf "%s", $3; else printf "\"%s\"", esc($3) }
+lib/build_data.sh:95: END { printf "\n}\n" }'
+lib/cache.sh:81: } >"${CPP_REAL_DIR}/apt/meta"
+lib/checks.sh:108: output::error <<EOF
+lib/checks.sh:111: utils::die "checks::bash-version" "${BASH_VERSION}"
+lib/config.sh:18: CONFIG_KEYS=(
+lib/config.sh:19: CPP_COMPILER CPP_STANDARD CPP_BUILD_SYSTEM CPP_BUILD_TYPE CPP_GENERATOR CPP_JOBS
+lib/config.sh:20: CPP_DEPS CPP_BOOST_COMPONENTS CPP_APT_PACKAGES CPP_STRICT_DEPS CPP_APT_LOCKFILE
+lib/config.sh:21: CPP_CMAKE_ARGS CPP_CMAKE_TARGETS CPP_CMAKE_INSTALL CPP_MAKE_ARGS CPP_MAKE_TARGETS
+lib/config.sh:22: CPP_SOURCE_DIR CPP_BUILD_DIR_NAME CPP_BUILD_TESTS CPP_PRUNE_BUILD CPP_STRIP
+lib/config.sh:23: CPP_EXTRA_CFLAGS CPP_EXTRA_CXXFLAGS CPP_EXTRA_LDFLAGS CPP_REPRODUCIBLE
+lib/config.sh:24: CPP_EXECUTABLE CPP_PROCESS_TYPE CPP_RUN_ARGS CPP_LAUNCH_MODE CPP_SHUTDOWN_TIMEOUT
+lib/config.sh:25: CPP_BUNDLE_LIBS CPP_WEB_CONCURRENCY CPP_BUILD_ENV_VARS CPP_VERBOSE
+lib/config.sh:26: NTGCALLS_URL NTGCALLS_SHA256 NTGCALLS_DIR
+lib/config.sh:30: [CPP_COMPILER]="auto"
+lib/config.sh:31: [CPP_STANDARD]="auto"
+lib/config.sh:32: [CPP_BUILD_SYSTEM]="auto"
+lib/config.sh:33: [CPP_BUILD_TYPE]="Release"
+lib/config.sh:34: [CPP_GENERATOR]="auto"
+lib/config.sh:35: [CPP_JOBS]="auto"
+lib/config.sh:36: [CPP_DEPS]="auto"
+lib/config.sh:37: [CPP_BOOST_COMPONENTS]=""
+lib/config.sh:38: [CPP_APT_PACKAGES]=""
+lib/config.sh:39: [CPP_STRICT_DEPS]="1"
+lib/config.sh:40: [CPP_APT_LOCKFILE]="auto"
+lib/config.sh:41: [CPP_CMAKE_ARGS]=""
+lib/config.sh:42: [CPP_CMAKE_TARGETS]=""
+lib/config.sh:43: [CPP_CMAKE_INSTALL]="auto"
+lib/config.sh:44: [CPP_MAKE_ARGS]=""
+lib/config.sh:45: [CPP_MAKE_TARGETS]=""
+lib/config.sh:46: [CPP_SOURCE_DIR]="."
+lib/config.sh:47: [CPP_BUILD_DIR_NAME]="build"
+lib/config.sh:48: [CPP_BUILD_TESTS]="0"
+lib/config.sh:49: [CPP_PRUNE_BUILD]="1"
+lib/config.sh:50: [CPP_STRIP]="0"
+lib/config.sh:51: [CPP_EXTRA_CFLAGS]=""
+lib/config.sh:52: [CPP_EXTRA_CXXFLAGS]=""
+lib/config.sh:53: [CPP_EXTRA_LDFLAGS]=""
+lib/config.sh:54: [CPP_REPRODUCIBLE]="1"
+lib/config.sh:55: [CPP_EXECUTABLE]=""
+lib/config.sh:56: [CPP_PROCESS_TYPE]="worker"
+lib/config.sh:57: [CPP_RUN_ARGS]=""
+lib/config.sh:58: [CPP_LAUNCH_MODE]="exec"
+lib/config.sh:59: [CPP_SHUTDOWN_TIMEOUT]="25"
+lib/config.sh:60: [CPP_BUNDLE_LIBS]="auto"
+lib/config.sh:61: [CPP_WEB_CONCURRENCY]="0"
+lib/config.sh:62: [CPP_BUILD_ENV_VARS]=""
+lib/config.sh:63: [CPP_VERBOSE]="0"
+lib/config.sh:64: [NTGCALLS_URL]=""
+lib/config.sh:65: [NTGCALLS_SHA256]=""
+lib/config.sh:66: [NTGCALLS_DIR]=""
+lib/config.sh:297: done <"${file}"
+lib/deps.sh:14: BOOST_KNOWN_COMPONENTS=(atomic chrono container context coroutine date_time exception fiber filesystem graph
+lib/deps.sh:30: *) echo "" ;;
+lib/deps.sh:79: done < <(deps::_include_dirs)
+lib/deps.sh:118: return 1
+lib/deps.sh:127: done < <(deps::_lib_dirs)
+lib/deps.sh:148: none) ;;
+lib/deps.sh:153: done < <(project::detect_deps "${source_dir}")
+lib/deps.sh:175: done < <(project::detect_boost_components "${source_dir}")
+lib/deps.sh:219: missing+=("boost:${component}")
+lib/deps.sh:383: 0) ;;
+lib/hooks.sh:37: if ! (
+lib/output.sh:83: cat
+lib/project.sh:75: n = substr($0, length($0) - 1)
+lib/project.sh:76: if (n == "2a") n = 20; else if (n == "2b") n = 23; else if (n == "2c") n = 26
+lib/project.sh:77: else if (n == "1z") n = 17; else if (n == "1y") n = 14
+lib/runtime.sh:53: done < <(find "${binary_dir}" -type f -name '*.so*' -not -path '*/CMakeFiles/*' -exec dirname {} \; 2>/dev/null | LC_ALL=C sort -u)
+lib/runtime.sh:66: done < <(apt::private_lib_dirs "${root}")
+lib/runtime.sh:82: done <"$(runtime::libdirs_file)"
+lib/runtime.sh:93: done < <(runtime::lib_dirs_rel)
+lib/runtime.sh:129: done < <(
+lib/runtime.sh:130: find "${build_dir}" -maxdepth 6 \
+lib/runtime.sh:133: if [[ -d "${CPP_REAL_DIR}/install" ]]; then
+lib/runtime.sh:134: find "${CPP_REAL_DIR}/install" -maxdepth 3 -type f -perm -u+x \( -path '*/bin/*' -o -path '*/sbin/*' \) -print0 2>/dev/null
+lib/runtime.sh:141: done < <(printf '%s\n' "${DISCOVERED_EXECUTABLES[@]}" | LC_ALL=C sort)
+lib/runtime.sh:264: targets+=("${file}")
+lib/runtime.sh:265: done < <(find "${CPP_REAL_DIR}/install" -maxdepth 3 -type f -name '*.so*' -print0 2>/dev/null)
+lib/runtime.sh:292: done < <(ldd "${target}" 2>/dev/null || true)
+lib/runtime.sh:394: "${BUILD_DIR}"/* | "${CPP_VIEW_DIR}"/* | "${CPP_REAL_DIR}"/*) ;;
+lib/runtime.sh:419: hint="
+lib/runtime.sh:420: libpulsecommon-*.so belongs to the libpulse0 package (the PulseAudio client library, not the audio
+lib/runtime.sh:421: server). libpulse0 keeps it in a private pulseaudio/ directory. The buildpack adds that directory to
+lib/runtime.sh:425: hint+="
+lib/runtime.sh:426: libblas.so.3 / liblapack.so.3 are provided through update-alternatives: the package ships the file in
+lib/runtime.sh:427: a blas/ or lapack/ subdirectory and its postinst creates the name the loader needs. The buildpack
+lib/runtime.sh:428: recreates those links when it unpacks the packages; if they are still missing, the overlay was built
+lib/runtime.sh:436: report="$(
+lib/runtime.sh:437: cat <<EOF
+lib/runtime.sh:560: done <"${procfile}"
+lib/runtime.sh:594: done < <(runtime::lib_dirs_rel)
+lib/runtime.sh:623: } >"${file}"
+lib/utils.sh:46: return
+lib/utils.sh:51: stack_trace=$(
+lib/utils.sh:52: frame=0
+lib/utils.sh:53: while read -r line_number function_name source_file < <(caller "${frame}" || true); do
+lib/utils.sh:54: echo "${function_name} @ ${source_file}:${line_number}"
+lib/utils.sh:55: ((++frame))
+vendor/cpp-check-libs:106: done <<<"${found}"
+vendor/cpp-check-libs:111: done <<<"${missing}"
+vendor/cpp-launch:61: (
+vendor/cpp-launch:64: ) &

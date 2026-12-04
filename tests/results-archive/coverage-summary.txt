@@ -1,0 +1,26 @@
+Approximate coverage of bin/, lib/ and vendor/ (xtrace-based; FUNCTION coverage is exact, LINE coverage is a lower bound)
+
+file                         lines hit  est. lines   line %  funcs hit  funcs   func %
+bin/compile                        166         171     97.1          0      0      n/a
+bin/detect                          23          24     95.8          0      0      n/a
+bin/release                         23          25     92.0          0      0      n/a
+bin/report                           6           6    100.0          0      0      n/a
+bin/test-compile                     4           4    100.0          0      0      n/a
+lib/apt.sh                         197         215     91.6         16     16    100.0
+lib/build.sh                       162         171     94.7         11     11    100.0
+lib/build_data.sh                   37          46     80.4         11     11    100.0
+lib/cache.sh                        60          61     98.4          5      5    100.0
+lib/checks.sh                       34          36     94.4          6      6    100.0
+lib/config.sh                      180         227     79.3         14     14    100.0
+lib/deps.sh                        216         226     95.6         16     16    100.0
+lib/hooks.sh                        27          28     96.4          2      2    100.0
+lib/output.sh                       36          37     97.3          9      9    100.0
+lib/project.sh                      76          79     96.2         12     12    100.0
+lib/runtime.sh                     305         330     92.4         20     20    100.0
+lib/toolchain.sh                    94          94    100.0          6      6    100.0
+lib/utils.sh                        45          51     88.2         12     12    100.0
+vendor/WEB_CONCURRENCY.sh           31          31    100.0          2      2    100.0
+vendor/cpp-check-libs               78          80     97.5          1      1    100.0
+vendor/cpp-launch                   46          48     95.8          1      1    100.0
+
+TOTAL                             1846        1990     92.8        144    144    100.0

@@ -1,72 +1,60 @@
 # Heroku Buildpack for C++
 
+[![CI](https://github.com/Badmunda05/heroku-buildpack-cpp/actions/workflows/ci.yml/badge.svg)](https://github.com/Badmunda05/heroku-buildpack-cpp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Build and run C++17/C++20 applications on Heroku-24. Designed for Telegram bots, native workers and CMake projects.
+Build and run C++ applications on Heroku-24: Telegram bots, native workers and CMake projects.
 
-## Features
-
-- GCC and Clang; CMake, Make and direct compilation.
-- Automatic dependency detection, build caching and shared-library bundling.
-- Runtime launcher (`cpp-launch`) and graceful shutdown support.
-- FFmpeg command-line tools with their PulseAudio runtime libraries resolved inside the slug, verified at build time, and diagnosable on a dyno with `cpp-check-libs`.
-- Configurable builds through Heroku config vars or `.cpp-buildpack`.
-
-## Deploy
-
-Use an existing Heroku-24 app with a CMakeLists.txt, Makefile or C++ source files.
+## Quick start
 
 ```bash
 heroku buildpacks:set https://github.com/Badmunda05/heroku-buildpack-cpp
 git push heroku main
 heroku ps:scale worker=1
-heroku logs --tail
 ```
 
-A worker is generated automatically when no Procfile is provided. Set `CPP_EXECUTABLE` if multiple executables are built. For web apps, set `CPP_PROCESS_TYPE=web` or provide a Procfile.
+Works with a `CMakeLists.txt`, a `Makefile` or plain C++ sources. Without a `Procfile` a `worker` process is generated; set `CPP_EXECUTABLE` if several programs are built, or `CPP_PROCESS_TYPE=web` for a web app.
 
-## FFmpeg and PulseAudio runtime libraries
+## Features
 
-`CPP_DEPS=...,ffmpeg-cli` installs the Ubuntu `ffmpeg` package into the slug. That binary is dynamically linked. Its `libavdevice`
-dependency needs `libpulse.so.0`, which needs `libpulsecommon-*.so`, and Debian keeps that file in a private directory
-(`/usr/lib/<arch>/pulseaudio/`) that `libpulse.so.0` finds through an absolute `RUNPATH`. Inside the slug that absolute path does not exist,
-so older versions of this buildpack produced a dyno that failed with
-`ffmpeg: error while loading shared libraries: libpulsecommon-16.1.so: cannot open shared object file`.
-
-The buildpack now (1) finds such private directories from the `RUNPATH` of the installed libraries and puts them on `LD_LIBRARY_PATH`,
-(1b) recreates SONAME links that packages normally make in `postinst` with `update-alternatives` (for example `libblas.so.3`/`liblapack.so.3`, which `ffmpeg` needs transitively),
-(2) bundles libraries that exist only on the build image, and (3) **fails the build** (`CPP_STRICT_DEPS=1`, the default) if `ffmpeg` cannot
-resolve its libraries or cannot start, naming the missing library. Only the PulseAudio *client library* is installed, never the audio server.
-On a dyno, `heroku run cpp-check-libs ffmpeg` prints the same diagnosis. Details: [Music bots](MUSIC_BOT_DEPLOYMENT.md#ffmpeg-runtime-libraries),
-[Troubleshooting](TROUBLESHOOTING.md).
+- GCC or Clang; CMake, Make or direct compilation; C++17 and C++20, plus C++23 when the project itself requests it.
+- Dependency detection (OpenSSL, zlib, SQLite3, libcurl, Boost, nlohmann-json, MongoDB C driver, FFmpeg, libntgcalls) with build caching and shared-library bundling.
+- FFmpeg CLI that works inside a slug: PulseAudio and BLAS/LAPACK runtime libraries are resolved, verified at build time, and diagnosable with `heroku run cpp-check-libs ffmpeg`.
+- Graceful shutdown launcher, secret redaction, and checksum-verified downloads only.
 
 ## Configuration
 
-| Variable | Default |
-|---|---|
-| `CPP_COMPILER` | `gcc` |
-| `CPP_STANDARD` | `auto` (C++20 if unspecified by project) |
-| `CPP_BUILD_SYSTEM` | `auto` |
-| `CPP_DEPS` | `auto` |
-| `CPP_EXECUTABLE` | Auto-detected |
+| Variable | Default | Purpose |
+|---|---|---|
+| `CPP_COMPILER` | `auto` | `gcc` or `clang` |
+| `CPP_STANDARD` | `auto` | `17` or `20` when the project does not choose; `auto` is C++20 |
+| `CPP_BUILD_SYSTEM` | `auto` | `cmake`, `make`, `direct` |
+| `CPP_DEPS` | `auto` | Comma-separated dependencies, e.g. `openssl,zlib,ffmpeg-cli` |
+| `CPP_EXECUTABLE` | auto | Program the default worker runs |
+| `CPP_STRICT_DEPS` | `1` | Fail the build when a dependency cannot be used |
 
-Keep credentials in Heroku config vars. External libntgcalls downloads require a pinned SHA-256 checksum.
+All options: [CONFIGURATION.md](CONFIGURATION.md). Keep credentials in Heroku config vars.
 
-## Verification
+## Status
 
-- Offline suite, run for the FFmpeg runtime change: **223 passed, 0 failed, 8 skipped** (231 tests; 39 of the passes and 2 of the skips are new FFmpeg/PulseAudio/BLAS tests). The skips are the real-CMake/`jq` tests (those tools are not installed where the suite ran) and two deliberate markers for things that could not be tested: a real `libntgcalls` binary and a real Heroku dyno. See [BUILD_REPORT.md](BUILD_REPORT.md).
-- FFmpeg runtime fix: the production error was reproduced with the real Ubuntu 24.04 `ffmpeg` and `libpulse0` in a simulated run image (a mount namespace, **not** a Heroku dyno) and the fix verified there. It has not been run on a real Heroku dyno.
-- Heroku deployment confirmed by owner: C++20 Telegram worker started successfully and responded to `/start` (release v110, 25 November 2026).
-- Real voice streaming and all dependency/toolchain combinations are not verified. Meson is unsupported.
+Offline suite (318 tests, real GCC and ELF tooling): **309 passed, 0 failed, 9 skipped**. Function coverage 100%, estimated line coverage 92.8%. The skips are not passes: 6 need CMake and 1 needs Clang (not installable where the suite was run; CI runs them), and 2 need a live Heroku dyno or a real libntgcalls.
 
-Run tests with `make test` or `tests/run_tests.sh --optional`.
+Verified on a real Heroku app by the repository owner: the build, `heroku run cpp-check-libs ffmpeg` (`RESULT: no problems found`) and music-bot streaming in a Telegram voice chat. The CI workflow and the live checks in `tests/live/` are written but not yet run; [VERIFICATION.md](VERIFICATION.md) shows how to run them and collect the results. Details and limits: [BUILD_REPORT.md](BUILD_REPORT.md).
+
+## Development
+
+```bash
+make test       # full suite (tests/run_tests.sh --optional adds Clang/CMake/ShellCheck tests)
+make lint       # bash -n, bug-class scan, ShellCheck when installed
+make coverage   # approximate xtrace-based coverage
+```
+
+CI (`.github/workflows/ci.yml`) runs lint, the suite with every tool installed, and coverage.
 
 ## Documentation
 
-[Installation](INSTALLATION.md) · [Configuration](CONFIGURATION.md) · [Music bots](MUSIC_BOT_DEPLOYMENT.md) · [CppGram](CPPGRAM_INTEGRATION.md) · [Troubleshooting](TROUBLESHOOTING.md) · [Test report](BUILD_REPORT.md)
+[Installation](INSTALLATION.md) · [Configuration](CONFIGURATION.md) · [Music bots](MUSIC_BOT_DEPLOYMENT.md) · [CppGram](CPPGRAM_INTEGRATION.md) · [Troubleshooting](TROUBLESHOOTING.md) · [Verification](VERIFICATION.md) · [Changelog](CHANGELOG.md) · [Test report](BUILD_REPORT.md)
 
 ## License
 
-[MIT](LICENSE) · [Third-party license](LICENSE.upstream) · [Notice](NOTICE)
-
-Maintained by [@badmunda05](https://github.com/Badmunda05).
+[MIT](LICENSE) · [Third-party license](LICENSE.upstream) · [Notice](NOTICE) · Maintained by [@badmunda05](https://github.com/Badmunda05).

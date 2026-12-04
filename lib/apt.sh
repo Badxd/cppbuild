@@ -197,11 +197,11 @@ function apt::_alternative_is_safe() {
 function apt::apply_alternatives() {
     local real_root="${1}"
     shift
-    local deb link name target prio
+    local deb link target prio
     local -a rows=()
     for deb in "$@"; do
         [[ -f "${deb}" ]] || continue
-        while IFS=$'\t' read -r link name target prio; do
+        while IFS=$'\t' read -r link _ target prio; do
             [[ -n "${link}" ]] || continue
             if apt::_alternative_is_safe "${link}" "${target}" "${prio}"; then
                 rows+=("${link}"$'\t'"${prio}"$'\t'"${target}")
@@ -217,7 +217,7 @@ EOF
 
     local previous="" dest src count=0
     local -a created=()
-    while IFS=$'\t' read -r link prio target; do
+    while IFS=$'\t' read -r link _ target; do
         [[ "${link}" == "${previous}" ]] && continue
         previous="${link}"
         dest="${real_root}${link}"
@@ -240,7 +240,7 @@ EOF
 
 # Debian ships clang as clang-NN; create the unversioned names (what update-alternatives would do).
 function apt::link_compiler_names() {
-    local real_root="${1}" bin_dir="${1}/usr/bin" versioned
+    local bin_dir="${1}/usr/bin" versioned
     [[ -d "${bin_dir}" ]] || return 0
     versioned="$(find "${bin_dir}" -maxdepth 1 -name 'clang-[0-9]*' ! -name '*-*-*' | LC_ALL=C sort -V | tail -n 1)"
     if [[ -n "${versioned}" ]]; then

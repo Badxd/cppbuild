@@ -1,0 +1,7 @@
+# file<TAB>code<TAB>text that must appear in the offending line   (reviewed false positives)
+bin/compile	SC2164	cd "${BUILD_DIR}"
+lib/build_data.sh	RET1	awk -F
+lib/config.sh	SC2048	must be one of
+lib/runtime.sh	SC2048	"${first}" != 
+vendor/WEB_CONCURRENCY.sh	SC2155	mb=$((raw
+vendor/WEB_CONCURRENCY.sh	SC2048	C++ buildpack

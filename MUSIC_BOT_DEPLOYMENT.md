@@ -10,8 +10,8 @@ Optional support for a Telegram music bot: `libntgcalls`, FFmpeg, MongoDB (C dri
 | FFmpeg / MongoDB package mapping and the "missing from archive" error path | mapping tested; real packages **not** installed or compiled against |
 | FFmpeg CLI runtime libraries, PulseAudio private-directory handling, build-time verification, `cpp-check-libs`, cache restoration, slug relocation | tested with a **mock** apt archive (fake `ffmpeg` + fake PulseAudio-like libraries) **and** with the **real** Ubuntu 24.04 `ffmpeg`/`libpulse0` in a *simulated* run image (see below) |
 | Real FFmpeg reads a media file, decodes it to PCM, encodes Opus and decodes it again, after the runtime library setup | tested (real), offline, in the simulated run image |
-| Real `libntgcalls` finding its own dependencies | **NOT tested** (no real binary available); only a fake `libntgcalls` was used |
-| A real Heroku dyno | **NOT tested** (no network/account); the run image is only simulated |
+| Real `libntgcalls` finding its own dependencies | **NOT tested by the suite** (no real binary available; only a fake was used). The owner reports the bot streams in a Telegram voice chat with the real library (screenshot) |
+| A real Heroku dyno | **NOT tested by the suite** (the run image is only simulated). Verified by the owner on one app: `heroku run cpp-check-libs ffmpeg` -> `RESULT: no problems found` (screenshot). `ffprobe`, slug size and long-run stability were not shown |
 | Worker lifecycle: no port binding, SIGTERM forwarding/escalation, exit codes | tested with a real C++ mock worker |
 | **Real voice streaming / calls / Telegram connectivity** | **NOT tested and NOT claimed.** A successful build only means dependencies resolved. |
 
@@ -38,6 +38,10 @@ Obtain the file from the library's official releases, verify it yourself, then r
 reports shared-library dependencies of `libntgcalls*.so` that are missing at load time (`ldd`); this is a dependency
 presence check, not a functional test. Add the packages it names with `CPP_APT_PACKAGES`.
 The library's own requirements (glibc version, extra system libraries) are determined by how it was built; the buildpack cannot know them.
+
+## Verifying a deployment
+
+Run the live checks described in [VERIFICATION.md](VERIFICATION.md): `bash tests/live/heroku_live_check.sh -a <app>` checks FFmpeg, libntgcalls' shared libraries, loader errors in the logs and process status on a real dyno, and records the manual Telegram step. It proves dependency resolution, not audio quality.
 
 ## FFmpeg runtime libraries
 

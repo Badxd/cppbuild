@@ -200,6 +200,10 @@ EOF
     cp "${s2}/usr/bin/ffmpeg" "${s2}/usr/bin/ffprobe"
     mkdeb "${repo}" ffmpeg "7:6.1.1-3fake1" "libfakepulse0 libfakelapack3" 0 "${s2}"
 
+    # a package the stack image already provides: apt would not download it
+    s="${work}/fakeinstalled"; mkdir -p "${s}/usr/share/fakeinstalled"; echo ok >"${s}/usr/share/fakeinstalled/marker"
+    mkdeb "${repo}" libfakeinstalled "1.0-1" "" 1 "${s}"
+
     # libc6 appears in the index so the mock can resolve it; the buildpack must never overlay it.
     echo "libc6|2.39-0ubuntu8.6||0" >>"${repo}/index"
 

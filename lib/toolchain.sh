@@ -148,7 +148,18 @@ function toolchain::export_flags() {
     local common=""
     if [[ "${CPP_CONFIG[CPP_REPRODUCIBLE]}" == "1" ]]; then
         # Build directories are random (/tmp/build_<id>); strip them from __FILE__ and debug info.
-        common="-ffile-prefix-map=${build_dir}=. -ffile-prefix-map=${CPP_VIEW_DIR}=/app/.heroku/cpp"
+        # The flags travel in space-separated CFLAGS/CXXFLAGS strings, so a path with whitespace or shell
+        # metacharacters would be split into broken compiler arguments. Such paths never occur on Heroku
+        # (/tmp/build_<id>), but the buildpack is also run elsewhere: skip the mapping rather than fail the build.
+        local word_safe='^[A-Za-z0-9_./+@:,-]+$'
+        if [[ "${build_dir}" =~ ${word_safe} && "${CPP_VIEW_DIR}" =~ ${word_safe} ]]; then
+            common="-ffile-prefix-map=${build_dir}=. -ffile-prefix-map=${CPP_VIEW_DIR}=/app/.heroku/cpp"
+        else
+            output::notice <<EOF
+        Notice: reproducible path mapping (-ffile-prefix-map) was skipped because the build directory contains
+        whitespace or shell metacharacters. The build itself is unaffected.
+EOF
+        fi
         export ZERO_AR_DATE=1
         if [[ -z "${SOURCE_DATE_EPOCH:-}" && -d "${build_dir}/.git" ]] && command -v git >/dev/null 2>&1; then
             SOURCE_DATE_EPOCH="$(git -C "${build_dir}" log -1 --format=%ct 2>/dev/null || true)"

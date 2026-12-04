@@ -403,7 +403,17 @@ EOF
         esac
 
         rm -rf "${dest}"
-        deps::_extract_archive "${archive}" "${dest}"
+        local extract_output extract_status=0
+        extract_output="$(deps::_extract_archive "${archive}" "${dest}" 2>&1)" || extract_status=$?
+        if [[ "${extract_status}" -ne 0 ]]; then
+            rm -rf "${dest}" "${archive}"
+            output::error <<EOF
+        Error: The libntgcalls archive could not be extracted (it may be corrupt or malformed).
+        Nothing was installed. Re-create the archive and update NTGCALLS_SHA256.
+EOF
+            printf '%s\n' "${extract_output}" | head -n 3 | output::filter >&2
+            utils::die "ntgcalls::extract-failed"
+        fi
         rm -f "${archive}"
         mkdir -p "${cache_dir}/cpp"
         rm -rf "${cache_dir}/cpp/.ntgcalls-tmp.$$"

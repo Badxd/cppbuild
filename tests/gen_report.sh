@@ -93,7 +93,7 @@ $(if [[ "${fail}" -eq 0 ]]; then echo "None."; else awk -F'\t' '$3=="FAIL"{print
 | Real FFmpeg: launch, read, decode, encode after the runtime setup; real \`libpulsecommon\` failure reproduced and fixed | 13_ffmpeg_runtime \`real_*\`: Ubuntu 24.04 ffmpeg 6.1.1 and libpulse0 16.1 installed here, run image **simulated** with a mount namespace (root required; skipped otherwise) | real, but not a Heroku dyno |
 | \`update-alternatives\` SONAME links (\`libblas.so.3\`, \`liblapack.so.3\`): parsing, safety rules, priority, relocation, cache invalidation, lockfile builds, strict failure when a library is truly missing | 14_apt_alternatives: fake libblas/liblapack-like packages with the same layout (\`mock\` rows) and crafted .deb files (\`real\` rows) | mock + real |
 | Real libblas3/liblapack3 + ffmpeg/ffprobe: error reproduced without the links, resolved with them, relocation | 14_apt_alternatives \`real_*\`: real Ubuntu packages repacked with their real maintainer scripts, run image **simulated** (root required; skipped otherwise) | real, but not a Heroku dyno |
-| Real libntgcalls dependency resolution; real Heroku dyno | 13_ffmpeg_runtime: two explicit SKIP markers | **not tested** |
+| Real libntgcalls dependency resolution; real Heroku dyno | 13_ffmpeg_runtime: two explicit SKIP markers (the suite cannot run on a dyno) | **not tested by the suite**; FFmpeg and voice streaming were checked by the owner on one dyno, see section 6g |
 | Examples | 12_examples | real (direct build) |
 
 ## 6b. Isolation check (host-tool independence)
@@ -153,6 +153,48 @@ Owner-reported build failure after part 1: \`Unresolved libraries: libblas.so.3 
 | Evidence | real libblas3/liblapack3 repacked with their real maintainer scripts: the links are created, \`ffmpeg\`/\`ffprobe\` fail without them with the production error and start with them in a simulated run image |
 | Test-quality check | removing the link step fails 12 of 15 new tests (the other 3 are the parser, prune and by-design reproduction tests); not bumping the schema, not verifying ffprobe, disabling the safety checks and reversing priority each fail exactly the test written for it |
 
+## 6g. Field evidence for the FFmpeg fix (supplied by the repository owner; NOT produced by the test suite)
+
+| Date | Observation | Source seen by the assistant |
+|---|---|---|
+| 2026-11-28 | After deploying the FFmpeg/PulseAudio and BLAS/LAPACK patches, the music bot (Heroku app nandbadx3) streams in a Telegram video chat | screenshot: the assistant account shown as "speaking" in the video chat; the bot's chat message "STARTED STREAMING" |
+| 2026-11-29 | \`cpp-check-libs ffmpeg\` on a one-off dyno of the same app: all \`LD_LIBRARY_PATH\` entries exist, including \`/app/.heroku/cpp/apt/root/usr/lib/x86_64-linux-gnu/pulseaudio\`; \`ffmpeg\` is \`/app/.heroku/cpp/apt/root/usr/bin/ffmpeg\`, \`linkage: dynamic\`, \`libraries: all resolved\`, \`launch: ok (ffmpeg version 6.1.1-3ubuntu5 ...)\`, \`RESULT: no problems found\` | screenshot of the Heroku dashboard console output |
+
+What this supports: on that one application the build passed the strict FFmpeg verification, the real \`ffmpeg\` resolves all of its libraries from the slug on a real dyno (so the PulseAudio and BLAS/LAPACK failures are resolved there), and the bot started streaming.
+What it does not support: \`ffprobe\` on the dyno (only \`ffmpeg\` was checked), the build log (so the \`Resolved packages\` list and slug size are still unseen), audio quality or long-running stability, other applications or stacks. The screenshots are reported evidence, not something the assistant could reproduce.
+
+## 6h. Production-readiness audit (2026-11-30)
+
+Environment: Ubuntu 24.04, GCC 13.3, GNU Make, Python 3, binutils; **no network**, so \`cmake\`, \`clang\`, \`jq\`, ShellCheck and kcov could not be installed.
+
+| Area | What was run | Result |
+|---|---|---|
+| Full suite | tests/run_tests.sh, untraced | see sections 1 and 2 (318 tests: 309 passed, 0 failed, 9 skipped) |
+| C++17/20/23 with real GCC | tests/cases/15_audit_matrix.sh (C++23 chosen by the project; \`CPP_STANDARD\` is \`auto\|17\|20\` by design) | passed, with negative controls (older standards reject newer code) |
+| Static and dynamic linking | 15_audit_matrix.sh: real static executable, real shared library found through the generated library path | passed; the dynamic test fails without the buildpack's library path (control) |
+| Clang, CMake (C++17/20/23) | tests exist and are executed by CI only | **SKIPPED here, not run** |
+| ShellCheck | not installed | **NOT RUN**; replaced by bash -n on every script and a bug-class scan (tests/tools/lint_scan.py, not equivalent; it found and fixed one SC2034-class unused variable). CI runs ShellCheck, annotates findings and produces an auto-fix patch |
+| Security | tests/cases/16_security.sh and a manual review of every \`rm -rf\`, download, archive extraction and \`eval\` | no vulnerability found; tar and unzip both refuse symlink-then-write escapes |
+| Coverage | tests/coverage.sh over the full suite (xtrace) | function coverage 100% (144/144); estimated line coverage 92.8% (a lower bound; it was 88.6% before the follow-up tests) |
+| CI | .github/workflows/ci.yml | YAML validated locally only; **never executed** (see 6i) |
+| Live Heroku | tests/live/heroku_live_check.sh | logic tested against a MOCK heroku CLI only; **never run against Heroku** (see 6i) |
+
+Bugs found in the follow-up round: (a) an archive that cannot be extracted ended in an internal-error stack trace instead of a clear message (fixed); (b) \`cpp-check-libs\` reported shared libraries as static (fixed); (c) a corrected claim: the first round's tar/zip symlink-escape regression tests never reached extraction (the URL had no archive extension) and so passed vacuously; the coverage analysis exposed it, and they now require the extraction error and have benign-archive positive controls. Bugs found in the first round: (1) a build path with whitespace or shell metacharacters broke the compiler arguments (fixed); (2) one regression introduced and caught during the audit itself: allowing \`CPP_STANDARD=23\` contradicted an existing test and the documented contract, so it was reverted. Two defects in the audit's own coverage tool were also found and fixed (stderr swallowed by \`exec\`, and an unbound \`BASH_SOURCE\` in \`PS4\`).
+
+Remaining uncovered estimated lines (144 of 1990): mostly tool artifacts (47 are multi-line array declarations in config.sh; Bash attributes a multi-line command to its last line, so wrapped strings and heredocs look unhit; \`awk\` program bodies), plus defensive branches that cannot be triggered from outside (the Bash-version check, the unhandled-build-system guard) and the 'memory cannot be determined' path of WEB_CONCURRENCY.sh, which depends on the host's cgroup files. The full list is archived in tests/results-archive/coverage-uncovered-lines.txt.
+
+Coverage table (archived output of tests/coverage.sh):
+
+\`\`\`
+$(cat "${ROOT}/tests/results-archive/coverage-summary.txt" 2>/dev/null || echo "coverage summary not archived")
+\`\`\`
+
+## 6i. External evidence (GitHub Actions and live Heroku)
+
+Imported with tests/tools/import_evidence.sh; absent evidence is shown as NOT COLLECTED.
+
+$(bash "${ROOT}/tests/tools/evidence_section.sh")
+
 ## 7. What has NOT been verified
 
 * A real Heroku build performed by the assistant (none was). Owner-reported field evidence is summarised in section 6d; it covers one application only and is not test coverage.
@@ -162,9 +204,11 @@ Owner-reported build failure after part 1: \`Unresolved libraries: libblas.so.3 
 * **Real Clang**, including installing \`clang\` from the Ubuntu archive into the overlay (resource-dir and symlink handling are assumptions).
 * **Real apt behaviour**: the \`apt-get update/-s install/download\` flow follows the established rootless pattern but ran only against a mock. Ubuntu package names were not re-verified against the live archive (no network, no usable package index here).
 * Real OpenSSL, zlib, SQLite3, libcurl, Boost, nlohmann-json, MongoDB C driver and **FFmpeg development-library** builds/links.
-* **FFmpeg on a real Heroku dyno.** The FFmpeg runtime fix was verified against the real Ubuntu 24.04 ffmpeg/libpulse0 in a simulated run image (section 6e), not on Heroku, and the real \`apt-get download\` of the \`ffmpeg\` package closure was not run (no network). Slug size with \`ffmpeg-cli\` was not measured.
+* **FFmpeg on a real Heroku dyno, by the test suite.** The suite verified the fix against the real Ubuntu 24.04 ffmpeg/libpulse0/libblas3/liblapack3 in a simulated run image (sections 6e, 6f). A real dyno was checked by the owner for one application (section 6g), not by the suite, and the real \`apt-get download\` of the \`ffmpeg\` package closure was not run (no network). Slug size with \`ffmpeg-cli\` was not measured.
 * **That libblas3/liblapack3 are absent from the heroku-24 build image's dpkg status.** The failing \`ldd\` is consistent with it but the real build log was not seen.
 * **More unresolved libraries after BLAS/LAPACK.** The loader reports one at a time; the check reports all \`ldd\` failures, but only against the build image. The whole \`ffmpeg\` closure was not simulated end to end.
+* **The GitHub Actions workflow** has never been executed (its YAML was only parsed locally), and **tests/live/heroku_live_check.sh** has never been run against Heroku (only against a mock CLI). Their results are NOT COLLECTED (section 6i).
+* **Real libntgcalls**: whether its dependencies resolve on a dyno is checked by the live script (step 6); audio streaming is a manual step (step 9). Neither has been run by the author.
 * What the heroku-24 **run image** contains (for example whether libpulse0 or X11/GL libraries are present there) is assumed. The fix does not depend on it: libraries are taken from the slug or bundled.
 * **The real CppGram project** and the real **libntgcalls** (including whether it finds its own dependencies); any voice streaming or Telegram connectivity.
 * ARM64 (heroku-24 arm64 variants), Heroku CI (\`bin/test-compile\` was only run as a wrapper), shellcheck.
