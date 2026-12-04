@@ -596,3 +596,11 @@ Imported with tests/tools/import_evidence.sh; absent evidence is shown as NOT CO
 | 20_live_script | evidence_section_says_not_collected_until_results_are_imported | PASS | real |
 | 20_live_script | evidence_import_accepts_real_result_files_and_the_report_then_shows_them | PASS | real |
 | 20_live_script | evidence_import_refuses_files_that_are_not_result_files | PASS | real |
+
+## V6 corrective update
+
+The uploaded repository ZIP lacked executable bits on 28 scripts compared with V5. CI now restores those modes before running tests; the strict gate remains intact. The first GitHub run failed; full CI logs were not supplied, so other failures cannot be ruled out.
+
+The owner supplied release v134 build logs (283.4 MB compressed slug, 112 bundled libraries), real dyno FFmpeg/FFprobe checks, successful audio encoding, and ldd output for both NTgCalls copies with mode 600 and no missing dependencies shown. Telegram screenshots show streaming startup and speaking status, not audible quality or endurance. The diagnostic now accepts readable regular files at explicit paths.
+
+Fresh targeted local tests: vendor scripts 13/13, live script mocks/evidence 10/10, detection 10/10. Bash syntax and custom lint passed; ShellCheck unavailable. Full V6 suite and corrected GitHub CI not verified. Historical V5 results remain unchanged.

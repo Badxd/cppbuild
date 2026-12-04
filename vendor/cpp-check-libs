@@ -61,7 +61,7 @@ for target in "${targets[@]}"; do
     echo "== ${target}"
     if [[ "${target}" == */* ]]; then
         path="${target}"
-        [[ -x "${path}" ]] || path=""
+        [[ -f "${path}" && -r "${path}" ]] || path=""
     else
         path="$(command -v "${target}" 2>/dev/null || true)"
     fi

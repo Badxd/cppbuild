@@ -26,6 +26,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Restore executable modes (ZIP uploads may strip them)
+        run: bash tests/tools/restore_modes.sh
       - name: Install ShellCheck
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck python3
       - name: bash -n and the bug-class scan
@@ -68,6 +70,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Restore executable modes (ZIP uploads may strip them)
+        run: bash tests/tools/restore_modes.sh
       - name: Install test dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $TEST_PACKAGES
       - name: Tool versions
@@ -100,6 +104,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Restore executable modes (ZIP uploads may strip them)
+        run: bash tests/tools/restore_modes.sh
       - name: Install test dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $TEST_PACKAGES
       - name: Approximate coverage (xtrace based; see tests/coverage.sh for its limits)

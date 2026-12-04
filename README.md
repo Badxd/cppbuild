@@ -37,9 +37,11 @@ All options: [CONFIGURATION.md](CONFIGURATION.md). Keep credentials in Heroku co
 
 ## Status
 
-Offline suite (318 tests, real GCC and ELF tooling): **309 passed, 0 failed, 9 skipped**. Function coverage 100%, estimated line coverage 92.8%. The skips are not passes: 6 need CMake and 1 needs Clang (not installable where the suite was run; CI runs them), and 2 need a live Heroku dyno or a real libntgcalls.
+Historical V5 offline suite: 309 passed, 0 failed, 9 skipped (318 total). Estimated line coverage 92.8%; function coverage 100%. These are not fresh V6 results.
 
-Verified on a real Heroku app by the repository owner: the build, `heroku run cpp-check-libs ffmpeg` (`RESULT: no problems found`) and music-bot streaming in a Telegram voice chat. The CI workflow and the live checks in `tests/live/` are written but not yet run; [VERIFICATION.md](VERIFICATION.md) shows how to run them and collect the results. Details and limits: [BUILD_REPORT.md](BUILD_REPORT.md).
+Owner-verified Heroku-24 release v134: GCC 13.3, CMake 3.28.3, FFmpeg/FFprobe launch and dependency checks, audio encoding, NTgCalls dependency resolution via ldd, and Telegram streaming startup. Audio quality and sustained playback are not established by screenshots.
+
+V6 restores executable modes lost in ZIP uploads and fixes diagnostics for readable non-executable shared libraries. The first GitHub CI run failed; the corrected workflow has not yet run on GitHub. See [BUILD_REPORT.md](BUILD_REPORT.md) and [VERIFICATION.md](VERIFICATION.md).
 
 ## Development
 

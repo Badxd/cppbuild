@@ -101,6 +101,7 @@ _shared_lib_pair() {   # builds ${T}/libs/libaudb.so.1 (the dependency) and ${T}
 test_check_libs_treats_a_shared_library_as_one_not_as_static() {
     kind real "real shared libraries (this is how libntgcalls is checked on a dyno)"
     _shared_lib_pair
+    chmod 600 "${T}/libs/libauda.so"
     local out rc=0
     out="$(LD_LIBRARY_PATH="${T}/libs" bash "${REPO_ROOT}/vendor/cpp-check-libs" "${T}/libs/libauda.so" 2>&1)" || rc=$?
     assert_eq "${rc}" "0"

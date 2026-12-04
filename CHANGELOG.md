@@ -1,3 +1,9 @@
+## V6 corrective update
+
+- Restore executable script modes in CI and distribution.
+- Accept readable shared libraries without execute permission in cpp-check-libs; regression test uses mode 600.
+- Record owner-supplied runtime evidence and distinguish historical results from fresh tests.
+
 # Changelog
 
 ## Unreleased: production-readiness audit and verification tooling (2026-12-01)
